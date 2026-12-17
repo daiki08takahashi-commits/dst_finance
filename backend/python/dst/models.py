@@ -156,7 +156,9 @@ class Settings(Model):
     alerts: bool = True
     ws: Literal["personal", "business"] = "personal"
     role: Literal["Owner", "Administrator", "Accountant", "Manager", "Employee"] = "Owner"
+    prov: Name = ""
     vat: float = Field(default=5, ge=0, le=100)
+    pst: float = Field(default=0, ge=0, le=100)
 
 
 class Book(Model):
@@ -201,6 +203,7 @@ class NewEmail(Check):
 
 class StartCompany(Model):
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+    owner: Name = ""
     sample: bool = False
     today: Day
 
@@ -217,6 +220,7 @@ class Claim(Model):
     name: Name
     gross: Positive
     vat: float = Field(ge=0, le=100)
+    pst: float = Field(default=0, ge=0, le=100)
     date: Day
     cat: Name
 
@@ -225,6 +229,7 @@ class Invoice(Model):
     to: Name
     net: Positive
     vat: float = Field(ge=0, le=100)
+    pst: float = Field(default=0, ge=0, le=100)
     due: Day
 
 
@@ -232,7 +237,9 @@ class Change(Model):
     role: Name
     action: Name
     id: Name = ""
+    text: Name = ""
     amount: Positive = 0
+    other: Positive = 0
     now: Annotated[str, StringConstraints(pattern=r"^\d{4}-\d\d-\d\d \d\d:\d\d$")]
     employee: Employee | None = None
     claim: Claim | None = None

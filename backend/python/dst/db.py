@@ -5,7 +5,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import config
+from . import config, sample
 from .models import Personal
 from .security import seal, unseal
 
@@ -16,6 +16,10 @@ def setup() -> None:
     config.DATA.mkdir(parents=True, exist_ok=True)
     with connect() as db:
         db.executescript("PRAGMA journal_mode = WAL;" + SCHEMA)
+        # columns that a database from an earlier version does not have yet
+        for table, column in (("companies", "categories TEXT NOT NULL DEFAULT '[]'"), ("claims", "pst_rate NUMERIC NOT NULL DEFAULT 0"), ("invoices", "pst_rate NUMERIC NOT NULL DEFAULT 0")):
+            if column.split()[0] not in [r["name"] for r in db.execute(f"PRAGMA table_info({table})")]:
+                db.execute(f"ALTER TABLE {table} ADD COLUMN {column}")
 
 
 @contextmanager
@@ -98,13 +102,13 @@ def read_personal(db: sqlite3.Connection, uid: int) -> dict | None:
 
 def write_company(db: sqlite3.Connection, uid: int, c: dict) -> None:
     """Saves a company after the C# service has checked the change. Old audit entries are never touched."""
-    db.execute("INSERT INTO companies VALUES (?,?,?) ON CONFLICT (user_id) DO UPDATE SET name = excluded.name, sample = excluded.sample", (uid, c["name"], c["demo"]))
+    db.execute("INSERT INTO companies VALUES (?,?,?,?) ON CONFLICT (user_id) DO UPDATE SET name = excluded.name, sample = excluded.sample, categories = excluded.categories", (uid, c["name"], c["demo"], json.dumps(c["cats"])))
     for table in ("departments", "employees", "claims", "invoices"):
         db.execute(f"DELETE FROM {table} WHERE user_id = ?", (uid,))
     _insert(db, "departments", [(uid, k, i, v, c["other"].get(k, 0)) for i, (k, v) in enumerate(c["bud"].items())])
     _insert(db, "employees", [(uid, e["id"], i, e["name"], e["role"], e["dept"]) for i, e in enumerate(c["emp"])])
-    _insert(db, "claims", [(uid, x["id"], i, x["who"], x["dept"], x["name"], x["gross"], x["vat"], x["date"], x["st"], x["cat"]) for i, x in enumerate(c["claims"])])
-    _insert(db, "invoices", [(uid, x["id"], i, x["to"], x["net"], x["vat"], x["due"], x["paid"]) for i, x in enumerate(c["inv"])])
+    _insert(db, "claims", [(uid, x["id"], i, x["who"], x["dept"], x["name"], x["gross"], x["vat"], x["date"], x["st"], x["cat"], x["pst"]) for i, x in enumerate(c["claims"])])
+    _insert(db, "invoices", [(uid, x["id"], i, x["to"], x["net"], x["vat"], x["due"], x["paid"], x["pst"]) for i, x in enumerate(c["inv"])])
     have = db.execute("SELECT count(*) FROM audit_log WHERE user_id = ?", (uid,)).fetchone()[0]
     for x in reversed(c["log"][: max(0, len(c["log"]) - have)]):
         db.execute("INSERT INTO audit_log (user_id, who, what, at) VALUES (?,?,?,?)", (uid, x["who"], x["what"], x["at"]))
@@ -120,9 +124,10 @@ def read_company(db: sqlite3.Connection, uid: int) -> dict | None:
         "demo": bool(c["sample"]),
         "name": c["name"],
         "emp": [{"id": r["id"], "name": r["name"], "role": r["role"], "dept": r["department"]} for r in rows("employees")],
-        "claims": [{"id": r["id"], "who": r["employee"], "dept": r["department"], "name": r["name"], "gross": r["gross"], "vat": r["tax_rate"], "date": r["date"], "st": r["status"], "cat": r["category"]} for r in rows("claims")],
-        "inv": [{"id": r["id"], "to": r["customer"], "net": r["net"], "vat": r["tax_rate"], "due": r["due"], "paid": bool(r["paid"])} for r in rows("invoices")],
+        "claims": [{"id": r["id"], "who": r["employee"], "dept": r["department"], "name": r["name"], "gross": r["gross"], "vat": r["tax_rate"], "pst": r["pst_rate"], "date": r["date"], "st": r["status"], "cat": r["category"]} for r in rows("claims")],
+        "inv": [{"id": r["id"], "to": r["customer"], "net": r["net"], "vat": r["tax_rate"], "pst": r["pst_rate"], "due": r["due"], "paid": bool(r["paid"])} for r in rows("invoices")],
         "bud": {r["name"]: r["budget"] for r in departments},
         "other": {r["name"]: r["other_spend"] for r in departments},
+        "cats": json.loads(c["categories"]) or list(sample.CATEGORIES),
         "log": [{"who": r["who"], "what": r["what"], "at": r["at"]} for r in rows("audit_log", "id DESC")],
     }

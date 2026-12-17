@@ -52,3 +52,21 @@ test('the two-step code matches the RFC 6238 example', async () => {
 test('the sample company adds up', () => {
   assert.ok(seedB().claims.length > 2);
 });
+test('each country and province has its own tax rates', () => {
+  const first = (region, prov = '') => core.taxRates(region, prov)[0].join('+');
+  assert.deepEqual(
+    [first('Canada', 'Manitoba'), first('Canada', 'Ontario'), first('Canada', 'Nova Scotia'), first('Canada', 'Quebec'), first('Canada', 'Alberta')],
+    ['5+7', '13+0', '14+0', '14.975+0', '5+0']
+  );
+  assert.deepEqual([first('France'), first('Netherlands'), first('Estonia'), first('United Kingdom')], ['20+0', '21+0', '24+0', '20+0']);
+  for (const p of core.PROV) assert.ok(core.taxRates('Canada', p) !== core.taxRates('Canada', ''), p);
+});
+test('GST and RST are taken out of a Manitoba price separately', async () => {
+  const { taxOf, pstOf, gross } = await import('../src/lib/company.js');
+  assert.deepEqual([taxOf({ gross: 112, vat: 5, pst: 7 }), pstOf({ gross: 112, vat: 5, pst: 7 }), gross({ net: 100, vat: 5, pst: 7 })], [5, 7, 112]);
+});
+test('a category is guessed from the shop', () => {
+  assert.equal(book.guessCategory('Tim Hortons', 'out'), 'Eating out');
+  assert.equal(book.guessCategory('Uber Eats', 'out'), 'Eating out');
+  assert.equal(book.guessCategory('Something new', 'out'), null);
+});

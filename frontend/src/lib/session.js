@@ -1,7 +1,7 @@
 /* Login and saving. There are two ways to run:
    "server": the Python backend keeps the account and the database;
    "local":  no backend was found, so the book stays in this browser, encrypted with the password. */
-import { B, DEF, L, P, S, blankP, demo, nextOf, plain, set, store, today, uid } from './core.js';
+import { B, CLAIM_CATS, DEF, L, P, S, blankP, demo, nextOf, plain, set, store, today, uid } from './core.js';
 import { seedP } from './demo.js';
 import { Vault } from './vault.js';
 import { bump, setUi, toast, ui } from './ui.js';
@@ -57,6 +57,7 @@ const local = {
     const v = await Vault.read();
     if (v) {
       Object.assign(S, { name: v.name || '', prof: v.prof || { first: v.name || '' }, ws: v.ws || 'personal' });
+      if (v.B) v.B.cats ??= [...CLAIM_CATS]; // books from the first version
       set({ P: v.P, B: v.B });
     } else {
       // a book written in an early version, before there was a login
@@ -224,14 +225,17 @@ export async function leave(msg = '') {
   if (!demo) await back.logout();
   set({ P: null, B: null, T: null, demo: false, outlook: null });
   loadLook();
-  setUi({ auth: 'login', msg, mail: email ?? null, sheet: null, toast: null, scan: null, prof: null, q: '' });
+  setUi({ auth: 'login', msg, mail: email ?? null, sheet: null, toast: null, scan: null, prof: null, q: '', show: '' });
 }
 export function startDemo() {
   set({ demo: true, P: seedP(), B: null, outlook: null });
   Object.assign(S, {
     name: 'Alex',
     ws: 'personal',
-    prof: { first: 'Alex', last: 'Martin', phone: '204 555 0142', born: '2001-05-14', street: '48 River Street', city: 'Winnipeg', prov: 'Manitoba', zip: 'R3L 0A1' }
+    prof: { first: 'Alex', last: 'Martin', phone: '204 555 0142', born: '2001-05-14', street: '48 River Street', city: 'Winnipeg', prov: 'Manitoba', zip: 'R3L 0A1' },
+    prov: 'Manitoba',
+    vat: 5,
+    pst: 7
   });
   location.hash = 'home';
   setUi({ auth: null });

@@ -1,4 +1,4 @@
-import { S, addD, addM, bom, D, r2, sum, today, uid } from './core.js';
+import { CLAIM_CATS, S, addD, addM, bom, D, r2, sum, today, uid } from './core.js';
 
 /* sample data, always written relative to today */
 export function seedP() {
@@ -171,9 +171,10 @@ export function seedP() {
 }
 export function seedB() {
   const t = today(),
-    v = S.vat;
+    v = S.vat,
+    pst = S.pst;
   let k = 0;
-  const C = (who, dept, name, gross, ago, st, cat) => ({ id: 'c' + ++k, who, dept, name, gross, vat: v, date: addD(t, -ago), st, cat });
+  const C = (who, dept, name, gross, ago, st, cat) => ({ id: 'c' + ++k, who, dept, name, gross, vat: v, pst, date: addD(t, -ago), st, cat });
   return {
     demo: true,
     name: 'Northgate Studio',
@@ -200,9 +201,10 @@ export function seedB() {
       ['INV-1044', 'Okello Architects', 4150, 18, 0],
       ['INV-1041', 'Fenwick Cycles', 2280, -14, 1],
       ['INV-1040', 'Harbour Café', 1490, -25, 1]
-    ].map(x => ({ id: x[0], to: x[1], net: x[2], vat: v, due: addD(t, x[3]), paid: !!x[4], kind: 'out' })),
+    ].map(x => ({ id: x[0], to: x[1], net: x[2], vat: v, pst, due: addD(t, x[3]), paid: !!x[4]})),
     bud: { Marketing: 1400, 'Human resources': 600, Sales: 900, IT: 1100, Operations: 1500 },
     other: { Marketing: 742, 'Human resources': 210, Sales: 388, IT: 465, Operations: 1080 },
+    cats: [...CLAIM_CATS],
     log: [
       ['Mara Ellison', 'Signed in', 0],
       ['Sam Okafor', 'Rejected claim: Hotel upgrade', 10],

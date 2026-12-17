@@ -1,10 +1,10 @@
 /* receipts: take a photo, check what was read, save it as an expense or a claim */
 import { useState } from 'react';
 import { Icon } from '../components/Icon.jsx';
-import { Alert, Amt, Btn, Card, Head, IconBtn, Inp, Lk, Pill, Sel, walletList } from '../components/parts.jsx';
+import { Alert, Amt, Btn, Card, Head, IconBtn, Inp, Lk, Pill, Sel, TaxField, readRate, walletList } from '../components/parts.jsx';
 import { change, me } from '../lib/company.js';
-import { B, L, P, S, cats, date, money, r2, sum, today, uid } from '../lib/core.js';
-import { CLAIM_CATS, readReceipt, sampleReceipt, shrink } from '../lib/receipt.js';
+import { B, L, P, S, cats, date, money, r2, sum, taxRates, today, uid } from '../lib/core.js';
+import { readReceipt, sampleReceipt, shrink } from '../lib/receipt.js';
 import { now, save, sortTx } from '../lib/session.js';
 import { formData, go, setUi, toast, ui } from '../lib/ui.js';
 
@@ -15,7 +15,7 @@ const trySample = () => {
   setTimeout(() => ui.scan === mine && setUi({ scan: { stage: 'check', ...r } }), 1600);
 };
 const typeIt = () =>
-  setUi({ scan: { stage: 'check', d: { name: '', date: today(), total: '', tax: '', cat: S.ws === 'business' ? 'Other' : 'Groceries', items: [] } } });
+  setUi({ scan: { stage: 'check', d: { name: '', date: today(), total: '', tax: '', cat: S.ws === 'business' ? B.cats.at(-1) : 'Groceries', items: [] } } });
 
 export const Scan = () => {
   const s = ui.scan;
@@ -67,12 +67,14 @@ const Check = ({ s }) => {
     twin = saved.find(x => x.amt === +d.total && x.date === d.date),
     items = sum(d.items, i => +i.price || 0),
     near = x => Math.abs(x - d.total) < 0.005;
+  /* the rate that comes closest to the tax printed on the receipt */
+  const shown = +s.d.tax && s.d.total > s.d.tax ? (s.d.tax / (s.d.total - s.d.tax)) * 100 : null,
+    likely = shown === null ? [S.vat, S.pst] : [...taxRates()].sort((a, b) => Math.abs(a[0] + a[1] - shown) - Math.abs(b[0] + b[1] - shown))[0];
   const submit = async ev => {
     ev.preventDefault();
     const form = formData(ev.target);
     if (biz) {
-      const tax = +d.tax || 0,
-        claim = { who: form.who, name: d.name.trim(), gross: r2(+d.total), vat: tax ? r2((tax / (d.total - tax)) * 100) : 0, date: d.date, cat: d.cat };
+      const claim = { who: form.who, name: d.name.trim(), gross: r2(+d.total), ...readRate(form), date: d.date, cat: d.cat };
       if (!(await change('claim.send', { claim }))) return;
       setUi({ scan: null, claims: 'All' });
       go('claims');
@@ -116,10 +118,11 @@ const Check = ({ s }) => {
           <Inp n="name" l={L('Shop')} required {...field('name')} />
           <div className="two">
             <Inp n="date" l={L('Date')} type="date" required max={today()} {...field('date')} />
-            <Amt n="tax" l={L('Tax')} required={false} {...field('tax')} />
+            {!biz && <Amt n="tax" l={L('Tax')} required={false} {...field('tax')} />}
           </div>
+          {biz && <TaxField l={L('Tax in the total')} vat={likely[0]} pst={likely[1]} />}
           <div className="two">
-            <Sel n="cat" l={L('Category')} list={biz ? CLAIM_CATS : cats()} {...field('cat')} />
+            <Sel n="cat" l={L('Category')} list={biz ? B.cats : cats()} {...field('cat')} />
             {biz ? (
               <Sel n="who" l={L('Employee')} plain list={B.emp.map(x => x.name)} v={me().name} />
             ) : (

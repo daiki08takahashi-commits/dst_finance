@@ -1,5 +1,6 @@
 /* the small pieces every screen is built from */
-import { L, P, date, money } from '../lib/core.js';
+import { useState } from 'react';
+import { L, P, S, date, money, rateName, taxRates } from '../lib/core.js';
 import { setUi, ui } from '../lib/ui.js';
 import { Icon } from './Icon.jsx';
 import { Title } from './Title.jsx';
@@ -249,4 +250,31 @@ export const Sel = ({ n, l, list, v, plain, ...rest }) => (
     </select>
   </label>
 );
+/* the rates of the chosen country or province, or any other rate */
+export const rateKey = (vat, pst) => `${vat}|${pst || 0}`;
+export const readRate = d => {
+  const [vat, pst] = d.rate === 'other' ? [+d.vat || 0, +d.pst || 0] : d.rate.split('|').map(Number);
+  return { vat, pst };
+};
+export const TaxField = ({ l, vat, pst }) => {
+  const rates = taxRates(),
+    known = rates.some(r => r[0] === vat && r[1] === (pst || 0)),
+    [pick, setPick] = useState(known ? rateKey(vat, pst) : 'other');
+  return (
+    <>
+      <label>
+        {l}
+        <select name="rate" id="f-rate" value={pick} onChange={ev => setPick(ev.target.value)}>
+          <Options list={[...rates.map(r => [rateKey(...r), rateName(r)]), ['other', L('Another rate')]]} />
+        </select>
+      </label>
+      {pick === 'other' && (
+        <div className="two">
+          <Amt n="vat" l={L('VAT, %')} v={vat} step="0.001" max="100" />
+          {S.region === 'Canada' && <Amt n="pst" l={L('Provincial tax, %')} v={pst || 0} step="0.001" max="100" />}
+        </div>
+      )}
+    </>
+  );
+};
 export const walletList = (list = P.acc) => list.map(a => [a.id, L(a.name)]);

@@ -7,9 +7,10 @@ import { IconBtn, Btn } from './parts.jsx';
 import { Title } from './Title.jsx';
 
 /* save gets the form's values. It may return a text to show as an error, which keeps the sheet open */
-export const Sheet = ({ t, save: onSave, go, del, children }) => {
+export const Sheet = ({ t, save: onSave, go, del, sure, children }) => {
   const [error, setError] = useState(''),
-    [busy, setBusy] = useState(false);
+    [busy, setBusy] = useState(false),
+    [asked, setAsked] = useState(false);
   const submit = async ev => {
     ev.preventDefault();
     if (!onSave || busy) return;
@@ -40,7 +41,12 @@ export const Sheet = ({ t, save: onSave, go, del, children }) => {
         )}
         {onSave && (
           <div className="two">
-            {del && <Btn onClick={del}>{L('Delete')}</Btn>}
+            {/* sure: the delete cannot be undone, so it asks once more */}
+            {del && (
+              <Btn c={asked ? 'danger' : ''} onClick={() => (sure && !asked ? setAsked(true) : del())}>
+                {asked ? L('Yes, delete it') : L('Delete')}
+              </Btn>
+            )}
             <button className="btn p" disabled={busy}>
               {busy ? L('One moment…') : go || L('Save')}
             </button>

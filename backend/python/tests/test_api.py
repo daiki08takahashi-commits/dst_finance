@@ -209,6 +209,38 @@ def test_csharp_business_rules(me):
     assert len(saved["log"]) == 6
 
 
+def test_manitoba_tax_and_editing_everything(me):
+    me.post("/api/business/start", json={"name": "Prairie", "owner": "Miko", "today": TODAY})
+    sent = change(me, "Owner", "invoice.save", invoice={"to": "A", "net": 100, "vat": 5, "pst": 7, "due": TODAY}).json()
+    assert (sent["tax"]["taxToPay"], sent["tax"]["pstToPay"]) == (5, 7)
+    me_claim = {"who": "Miko", "name": "Chair", "gross": 112, "vat": 5, "pst": 7, "date": TODAY, "cat": "Equipment"}
+    cid = change(me, "Owner", "claim.send", claim=me_claim).json()["company"]["claims"][0]["id"]
+    tax = change(me, "Owner", "claim.approve", id=cid).json()["tax"]
+    assert (tax["taxOnClaims"], tax["taxToPay"], tax["pstToPay"]) == (5, 0, 7), "RST on costs is not claimed back"
+    assert change(me, "Owner", "department.save", id="Sales", text="Shop", amount=300, other=20).status_code == 200
+    assert change(me, "Owner", "department.save", text="Legal", amount=50).status_code == 200
+    assert change(me, "Owner", "department.remove", id="IT").status_code == 200
+    assert change(me, "Owner", "category.save", text="Fuel").status_code == 200
+    assert change(me, "Owner", "company.save", text="Prairie Ltd").status_code == 200
+    assert change(me, "Owner", "invoice.remove", id="INV-1001").status_code == 200
+    c = me.get("/api/book", params={"today": TODAY}).json()["business"]["company"]
+    assert c["name"] == "Prairie Ltd" and list(c["bud"]) == ["Marketing", "Human resources", "Shop", "Operations", "Legal"]
+    assert c["cats"][-1] == "Fuel" and c["inv"] == [] and c["other"]["Shop"] == 20 and c["claims"][0]["pst"] == 7
+    assert "100.00,5.00,7.00,112.00" in me.post("/api/report", json={"kind": "business", "format": "csv", "today": TODAY}).text
+
+
+def test_an_older_database_gets_the_new_columns(tmp_path, monkeypatch):
+    from dst import db
+
+    monkeypatch.setattr(config, "DATA", tmp_path)
+    d = sqlite3.connect(tmp_path / "dst.sqlite3")
+    d.execute("CREATE TABLE companies (user_id INTEGER PRIMARY KEY, name TEXT NOT NULL, sample INTEGER NOT NULL)")
+    d.commit()
+    db.setup()
+    db.setup()
+    assert "categories" in [r[1] for r in d.execute("PRAGMA table_info(companies)")]
+
+
 def test_java_reports(me):
     tx = {"id": "t1", "date": TODAY, "time": "09:00", "type": "out", "amt": 12.5, "cat": "Groceries", "name": "=1+1", "note": "", "acc": "main"}
     put(me, book(tx=[tx]))

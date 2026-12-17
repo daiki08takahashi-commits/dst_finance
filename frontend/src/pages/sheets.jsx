@@ -4,6 +4,7 @@ import { Icon } from '../components/Icon.jsx';
 import { Sheet, done } from '../components/Sheet.jsx';
 import { Amt, Btn, Card, Inp, Options, Row, Seg, Sel, Sum, walletList } from '../components/parts.jsx';
 import { FREQ, INC, L, P, addD, addM, bal, calc, cats, date, money, nextOf, owed, r2, saved, today, uid } from '../lib/core.js';
+import { guessCategory } from '../lib/book.js';
 import { now, runDue, sortTx } from '../lib/session.js';
 import { closeSheet, go, openSheet, toast, ui } from '../lib/ui.js';
 
@@ -30,9 +31,22 @@ const TxFields = ({ type, x = {} }) => {
   return (
     <>
       <Amt n="amt" l={L('Amount')} v={x.amt} big data-focus />
-      <Inp n="name" l={income ? L('Source') : L('Shop or payee')} v={x.name && L(x.name)} required />
+      <Inp
+        n="name"
+        l={income ? L('Source') : L('Shop or payee')}
+        v={x.name && L(x.name)}
+        required
+        maxLength="120"
+        onChange={ev => {
+          const cat = !x.id && guessCategory(ev.target.value, type),
+            box = ev.target.form.cat;
+          if (cat && !box.dataset.chosen) box.value = cat;
+        }}
+      />
       <div className="two">
-        <Sel n="cat" l={L('Category')} list={list} v={x.cat || (income ? 'Salary' : 'Groceries')} />
+        <Sel
+          onChange={ev => (ev.target.dataset.chosen = '1')}
+          n="cat" l={L('Category')} list={list} v={x.cat || (income ? 'Salary' : 'Groceries')} />
         <Sel n="acc" l={income ? L('Paid into') : L('Paid with')} list={walletList()} v={x.acc} />
       </div>
       <Inp n="date" l={L('Date')} v={x.date || today()} type="date" required max={today()} />
@@ -66,7 +80,13 @@ const TxFields = ({ type, x = {} }) => {
 export const AddSheet = () => {
   const [type, setType] = useState('out'),
     income = type === 'in';
+  const [twin, setTwin] = useState('');
   const add = d => {
+    const same = P.tx.find(y => y.type === type && y.amt === r2(+d.amt) && y.date === d.date && y.name.toLowerCase() === d.name.trim().toLowerCase());
+    if (same && twin !== same.id) {
+      setTwin(same.id);
+      return L('You already wrote this down for this day. Press save again to keep both.');
+    }
     const x = { id: uid(), type, amt: r2(+d.amt), name: d.name.trim(), cat: d.cat, acc: d.acc, date: d.date, time: d.time, note: d.note };
     P.tx.push(x);
     if (d.rep) {

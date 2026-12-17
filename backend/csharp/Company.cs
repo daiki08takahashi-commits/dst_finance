@@ -11,6 +11,8 @@ public sealed class Claim
     public string Name { get; set; } = "";
     public decimal Gross { get; set; }
     public decimal Vat { get; set; }
+    /// <summary>Provincial tax a business cannot claim back: RST in Manitoba, PST in B.C. and Saskatchewan.</summary>
+    public decimal Pst { get; set; }
     public string Date { get; set; } = "";
     public string St { get; set; } = "Waiting";
     public string Cat { get; set; } = "Other";
@@ -22,6 +24,7 @@ public sealed class Invoice
     public string To { get; set; } = "";
     public decimal Net { get; set; }
     public decimal Vat { get; set; }
+    public decimal Pst { get; set; }
     public string Due { get; set; } = "";
     public bool Paid { get; set; }
 }
@@ -37,6 +40,8 @@ public sealed class Company
     public List<Invoice> Inv { get; set; } = [];
     public Dictionary<string, decimal> Bud { get; set; } = [];
     public Dictionary<string, decimal> Other { get; set; } = [];
+    /// <summary>What a claim can be for.</summary>
+    public List<string> Cats { get; set; } = [];
     public List<Audit> Log { get; set; } = [];
 }
 
@@ -48,7 +53,9 @@ public sealed class Change
     public string Id { get; set; } = "";
     public string Now { get; set; } = "";
     public string NewId { get; set; } = "";
+    public string Text { get; set; } = "";
     public decimal Amount { get; set; }
+    public decimal Other { get; set; }
     public Employee? Employee { get; set; }
     public Claim? Claim { get; set; }
     public Invoice? Invoice { get; set; }

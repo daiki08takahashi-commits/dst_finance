@@ -2,7 +2,10 @@
 from datetime import date, timedelta
 
 
-def company(today: str, tax: float) -> dict:
+CATEGORIES = ("Travel", "Meals", "Equipment", "Print", "Software", "Other")
+
+
+def company(today: str, tax: float, pst: float = 0) -> dict:
     t = date.fromisoformat(today)
     ago = lambda n: (t - timedelta(days=n)).isoformat()  # noqa: E731
     people = [("Mara Ellison", "Owner", "Operations"), ("Joonas Tamm", "Administrator", "IT"), ("Claire Dubois", "Accountant", "Operations"), ("Sam Okafor", "Manager", "Marketing"), ("Lotte de Vries", "Employee", "Marketing"), ("Ben Hart", "Employee", "Sales")]
@@ -13,14 +16,15 @@ def company(today: str, tax: float) -> dict:
         "demo": True,
         "name": "Northgate Studio",
         "emp": [{"id": f"e{i}", "name": n, "role": r, "dept": d} for i, (n, r, d) in enumerate(people)],
-        "claims": [{"id": f"c{i}", "who": w, "dept": d, "name": n, "gross": g, "vat": tax, "date": ago(a), "st": s, "cat": c} for i, (w, d, n, g, a, s, c) in enumerate(claims)],
-        "inv": [{"id": i, "to": c, "net": n, "vat": tax, "due": ago(a), "paid": p} for i, c, n, a, p in invoices],
+        "claims": [{"id": f"c{i}", "who": w, "dept": d, "name": n, "gross": g, "vat": tax, "pst": pst, "date": ago(a), "st": s, "cat": c} for i, (w, d, n, g, a, s, c) in enumerate(claims)],
+        "inv": [{"id": i, "to": c, "net": n, "vat": tax, "pst": pst, "due": ago(a), "paid": p} for i, c, n, a, p in invoices],
         "bud": {"Marketing": 1400, "Human resources": 600, "Sales": 900, "IT": 1100, "Operations": 1500},
         "other": {"Marketing": 742, "Human resources": 210, "Sales": 388, "IT": 465, "Operations": 1080},
+        "cats": list(CATEGORIES),
         "log": [{"who": w, "what": x, "at": f"{ago(a)} 09:{12 + a}"} for w, x, a in log],
     }
 
 
-def empty(name: str) -> dict:
+def empty(name: str, owner: str) -> dict:
     names = ("Marketing", "Human resources", "Sales", "IT", "Operations")
-    return {"demo": False, "name": name, "emp": [{"id": "e0", "name": "Owner", "role": "Owner", "dept": "Operations"}], "claims": [], "inv": [], "bud": dict.fromkeys(names, 500), "other": {}, "log": []}
+    return {"demo": False, "name": name, "emp": [{"id": "e0", "name": owner or "Owner", "role": "Owner", "dept": "Operations"}], "claims": [], "inv": [], "bud": dict.fromkeys(names, 500), "other": {}, "cats": list(CATEGORIES), "log": []}

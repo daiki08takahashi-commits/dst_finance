@@ -9,7 +9,7 @@ import { leaveDemo, save } from './lib/session.js';
 import { closeSheet, openSheet, setUi, ui, useHash, useStore } from './lib/ui.js';
 import { Assistant } from './pages/assistant.jsx';
 import { Auth } from './pages/auth.jsx';
-import { Audit, BusinessHome, Claims, Departments, Invoices, More, Reports, StartCompany, Team } from './pages/business.jsx';
+import { Audit, BusinessHome, Categories, Claims, Departments, Invoices, More, Reports, StartCompany, Team } from './pages/business.jsx';
 import { Book, Calendar, Home, Insights, Plans, Wallets } from './pages/household.jsx';
 import { Scan } from './pages/scan.jsx';
 import { Account, Avatar, Settings } from './pages/settings.jsx';
@@ -34,6 +34,7 @@ const BUSINESS = [
   ['invoices', 'list', 'Invoices', Invoices],
   ['team', 'team', 'Team', Team],
   ['departments', 'pie', 'Budgets', Departments],
+  ['categories', 'list', 'Claim categories', Categories],
   ['reports', 'chart', 'Reports', Reports],
   ['audit', 'log', 'Audit log', Audit],
   ['account', 'user', 'Account', Account],

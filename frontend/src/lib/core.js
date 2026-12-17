@@ -49,11 +49,11 @@ export const occ = (r, from, to) => {
 export const LANGS = { en: 'English', fr: 'Français', nl: 'Nederlands', et: 'Eesti' };
 export const LOC = { en: 'en-CA', fr: 'fr-CA', nl: 'nl-NL', et: 'et-EE' };
 export const REG = {
-  Canada: ['CAD', 'DD/MM/YYYY', 'en', 5],
-  'United Kingdom': ['GBP', 'DD/MM/YYYY', 'en', 20],
-  France: ['EUR', 'DD/MM/YYYY', 'fr', 20],
-  Netherlands: ['EUR', 'DD-MM-YYYY', 'nl', 21],
-  Estonia: ['EUR', 'DD.MM.YYYY', 'et', 24]
+  Canada: ['CAD', 'DD/MM/YYYY', 'en'],
+  'United Kingdom': ['GBP', 'DD/MM/YYYY', 'en'],
+  France: ['EUR', 'DD/MM/YYYY', 'fr'],
+  Netherlands: ['EUR', 'DD-MM-YYYY', 'nl'],
+  Estonia: ['EUR', 'DD.MM.YYYY', 'et']
 };
 export const DEF = {
   lang: 'en',
@@ -69,7 +69,58 @@ export const DEF = {
   bills: true,
   ws: 'personal',
   role: 'Owner',
-  vat: 5
+  prov: '',
+  vat: 5,
+  pst: 0
+};
+
+/* ---------- sales tax ----------
+   Each rate is [tax, provincial tax]. The first is GST, HST, QST or VAT, which a business claims back on its costs.
+   The second is PST (RST in Manitoba), which it cannot claim back. The usual rate comes first.
+   Canada: canada.ca, GST/HST calculator, December 2026. */
+const GST = [[5, 0], [0, 0]],
+  hst = rate => [[rate, 0], [5, 0], [0, 0]],
+  withPst = pst => [[5, pst], [5, 0], [0, 0]];
+const PROVINCE = {
+  '': [[5, 0], [13, 0], [14, 0], [15, 0], [0, 0]],
+  Alberta: GST,
+  'British Columbia': withPst(7),
+  Manitoba: withPst(7),
+  'New Brunswick': hst(15),
+  'Newfoundland and Labrador': hst(15),
+  'Northwest Territories': GST,
+  'Nova Scotia': hst(14),
+  Nunavut: GST,
+  Ontario: hst(13),
+  'Prince Edward Island': hst(15),
+  Quebec: [[14.975, 0], [5, 0], [0, 0]],
+  Saskatchewan: withPst(6),
+  Yukon: GST
+};
+const COUNTRY = {
+  'United Kingdom': [20, 5, 0],
+  France: [20, 10, 5.5, 2.1, 0],
+  Netherlands: [21, 9, 0],
+  Estonia: [24, 13, 9, 0]
+};
+export const taxRates = (region = S.region, prov = S.prov) =>
+  region === 'Canada' ? PROVINCE[prov] || PROVINCE[''] : COUNTRY[region].map(x => [x, 0]);
+/* what the tax is called where the person is */
+export const taxName = () => {
+  if (S.region !== 'Canada') return L('VAT');
+  const [first] = taxRates(),
+    fr = S.lang === 'fr';
+  if (S.prov === 'Quebec') return fr ? 'TPS/TVQ' : 'GST/QST';
+  if (!S.prov) return fr ? 'TPS/TVH' : 'GST/HST';
+  return first[0] > 5 ? (fr ? 'TVH' : 'HST') : fr ? 'TPS' : 'GST';
+};
+export const pstName = () => (S.lang === 'fr' ? (S.prov === 'Manitoba' ? 'TVD' : 'TVP') : S.prov === 'Manitoba' ? 'RST' : 'PST');
+export const rateName = ([vat, pst]) => {
+  if (!vat && !pst) return L('No tax');
+  if (S.region !== 'Canada') return `${num(vat)}%`;
+  const fr = S.lang === 'fr',
+    first = vat === 5 ? (fr ? 'TPS' : 'GST') : S.prov === 'Quebec' ? (fr ? 'TPS + TVQ' : 'GST + QST') : fr ? 'TVH' : 'HST';
+  return pst ? `${first} ${num(vat)}% + ${pstName()} ${num(pst)}%` : `${first} ${num(vat)}%`;
 };
 /* the open book. Screens read these; `set` is the only way to swap one out */
 export let S = { ...DEF },
@@ -144,7 +195,7 @@ export const L = (k, ...a) => {
     if (t) s = t[['fr', 'nl', 'et'].indexOf(S.lang)] || k;
     else missing.add(k);
   }
-  if (S.region === 'Canada') s = S.lang === 'fr' ? s.replace(/TVA/g, 'TPS/TVH') : s.replace(/\bVAT\b/g, 'GST/HST');
+  if (S.region === 'Canada') s = S.lang === 'fr' ? s.replace(/TVA/g, taxName()) : s.replace(/\bVAT\b/g, taxName());
   return s.replace(/\{(\d)\}/g, (_, i) => a[i]);
 };
 export const money = (n, dp = 2) => {
@@ -157,7 +208,7 @@ export const money = (n, dp = 2) => {
     maximumFractionDigits: dp
   }).format(n);
 };
-export const num = n => new Intl.NumberFormat(LOC[S.num], { maximumFractionDigits: 1 }).format(n);
+export const num = n => new Intl.NumberFormat(LOC[S.num], { maximumFractionDigits: 3 }).format(n);
 export const date = s => {
   const [y, m, d] = s.split('-');
   return S.date.replace('DD', d).replace('MM', m).replace('YYYY', y);
@@ -179,6 +230,7 @@ export const PROV = [
   'Saskatchewan',
   'Yukon'
 ];
+export const CLAIM_CATS = ['Travel', 'Meals', 'Equipment', 'Print', 'Software', 'Other'];
 export const CATS = [
     'Rent',
     'Groceries',

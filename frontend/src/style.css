@@ -1640,3 +1640,30 @@ label.lk:focus-within {
     font-size: 13.5px;
   }
 }
+.btn.danger {
+  border-color: var(--bad);
+  color: var(--badt);
+}
+.find {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+}
+.find select {
+  max-width: 150px;
+}
+.row > svg.i:last-child {
+  color: var(--mute);
+}
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 14px;
+}
+.tools:empty {
+  display: none;
+}
+.tools .btn {
+  flex: 1;
+}

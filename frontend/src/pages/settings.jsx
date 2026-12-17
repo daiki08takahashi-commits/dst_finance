@@ -2,9 +2,9 @@
 import { useState } from 'react';
 import { Icon } from '../components/Icon.jsx';
 import { Sheet, done } from '../components/Sheet.jsx';
-import { Btn, Card, Fold, Head, Inp, Lk, Options, Row, Seg, Sel, Switch } from '../components/parts.jsx';
-import { openCompany, report } from '../lib/company.js';
-import { LANGS, L, PROV, REG, S, cats, date, demo, iso, today } from '../lib/core.js';
+import { Btn, Card, Fold, Head, Inp, Lk, Options, Row, Seg, Sel, Switch, TaxField, readRate } from '../components/parts.jsx';
+import { change as changeCompany, openCompany, report } from '../lib/company.js';
+import { B, LANGS, L, PROV, REG, S, cats, date, demo, iso, rateName, taxRates, today } from '../lib/core.js';
 import { readPhoto } from '../lib/receipt.js';
 import { api, back, leave, leaveDemo, refreshAccount, save, session } from '../lib/session.js';
 import { closeSheet, formData, go, openSheet, setUi, toast, ui } from '../lib/ui.js';
@@ -41,9 +41,16 @@ const setLanguage = lang => {
   change({ lang, ...(S.region === 'Canada' && { num: lang === 'fr' ? 'fr' : 'en' }) });
   toast(L('Changes saved'));
 };
+/* a new country or province brings its own usual tax rate; the made-up company follows along */
+const setTax = async x => {
+  Object.assign(S, x);
+  [[S.vat, S.pst]] = taxRates();
+  save();
+  if (B?.demo) await changeCompany('sample.rates', { amount: S.vat, other: S.pst });
+};
 const setRegion = region => {
-  const [cur, look, num, vat] = REG[region];
-  change({ region, cur, date: look, vat, num: region === 'Canada' && S.lang === 'fr' ? 'fr' : num });
+  const [cur, look, num] = REG[region];
+  setTax({ region, cur, date: look, prov: region === 'Canada' ? S.prof?.prov || '' : '', num: region === 'Canada' && S.lang === 'fr' ? 'fr' : num });
 };
 const setWorkspace = async ws => {
   try {
@@ -66,20 +73,10 @@ export const Settings = () => (
       </span>
       <Icon n="nx" />
     </a>
-    <Card t={L('Language')}>
-      <div role="radiogroup" aria-label={L('Language')}>
-        {Object.entries(LANGS).map(([k, name]) => (
-          <button type="button" className="row" role="radio" key={k} data-v={k} aria-checked={k === S.lang} onClick={() => setLanguage(k)}>
-            <span className="g">
-              <b>{name}</b>
-            </span>
-            <span className={'tick ' + (k === S.lang ? 'on' : '')}>{k === S.lang && <Icon n="ok" />}</span>
-          </button>
-        ))}
-      </div>
-    </Card>
-    <Card t={L('Region')}>
+    <Card t={L('Language and region')}>
+      <SetRow id="lang" t={L('Language')} list={Object.entries(LANGS)} value={S.lang} onPick={setLanguage} />
       <SetRow id="region" t={L('Country')} list={Object.keys(REG)} value={S.region} onPick={setRegion} />
+      {S.region === 'Canada' && <SetRow id="taxprov" t={L('Province')} list={[['', L('Choose')], ...PROV]} value={S.prov} onPick={prov => setTax({ prov })} />}
       <SetRow id="cur" t={L('Currency')} plain list={['CAD', 'USD', 'EUR', 'GBP']} value={S.cur} onPick={cur => change({ cur })} />
       <SetRow
         id="date"
@@ -130,25 +127,23 @@ export const Settings = () => (
           </Btn>
         </Fold>
       ) : (
-        <Fold id="tax" t={L('VAT')}>
-          <div className="fm">
-            <Inp
-              n="vat"
-              key={S.region}
-              l={L('Standard VAT or sales tax rate, %')}
-              v={S.vat}
-              type="number"
-              min="0"
-              max="40"
-              step="0.1"
-              onBlur={ev => change({ vat: Math.max(0, Math.min(40, +ev.target.value || 0)) })}
-            />
+        <Fold id="tax" t={L('Sales tax')} sub={rateName([S.vat, S.pst])}>
+          <form
+            className="fm"
+            onChange={ev => {
+              const d = formData(ev.currentTarget);
+              if (d.rate === 'other' && d.vat === undefined) return; // the boxes for it only just appeared
+              const { vat, pst } = readRate(d);
+              change({ vat: Math.min(100, vat), pst: Math.min(100, pst) });
+            }}
+          >
+            <TaxField key={S.region + S.prov} l={L('Usual rate')} vat={S.vat} pst={S.pst} />
             <p className="note">
-              {S.region === 'Canada'
-                ? L('GST is 5%. In provinces with HST the rate is 13 to 15%. Check yours with your accountant.')
-                : L('Used for new claims and invoices. Check the rate with your accountant.')}
+              {S.region === 'Canada' && !S.prov
+                ? L('Choose your province above to get its rates.')
+                : L('Used for new claims and invoices. Some goods and services have another rate, so check with your accountant.')}
             </p>
-          </div>
+          </form>
         </Fold>
       )}
       <Fold id="ws" t={L('Workspace')} sub={S.ws === 'business' ? L('Business') : L('Household')}>
@@ -200,6 +195,7 @@ const PersonForm = () => {
     ui.prof = null;
     S.prof = { ...(S.prof?.photo && { photo: S.prof.photo }), ...d };
     S.name = d.first;
+    if (canada && d.prov && !S.prov) setTax({ prov: d.prov });
     save();
     toast(L('Changes saved'));
   };

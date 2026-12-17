@@ -12,6 +12,7 @@ export const ui = {
   group: null,
   wallet: null,
   q: '',
+  show: '',
   shown: 40,
   month: 0,
   calMonth: 0,

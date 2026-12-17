@@ -211,3 +211,21 @@ export async function askClaude(q) {
 
   return (await s(`You are the assistant in a budgeting app called DST Finance. Answer in ${LANGS[S.lang]}, plain text, at most 90 words, warm and direct. Use only these records and say when they cannot answer. Never claim to move money or change anything. Do not recommend specific investments.\nRecords: ${JSON.stringify(ctx)}\nQuestion: ${q}`, { cache: false })).text;
 }
+
+/* the category for a name: the one used last time, or a guess for well-known shops */
+const KNOWN = [
+  ['Groceries', /\b(?:walmart|superstore|safeway|sobeys|no frills|costco|save.?on|loblaws|metro|food basics|co-?op|grocer|market)/],
+  ['Eating out', /\b(?:tim horton|starbucks|mcdonald|subway|a&w|pizza|restaurant|caf[eé]|coffee|skip|doordash|uber eats)/],
+  ['Transport', /\b(?:petro|esso|shell|husky|gas station|transit|uber|taxi|parking|via rail)/],
+  ['Subscriptions', /\b(?:netflix|spotify|disney|icloud|prime|crave)/],
+  ['Utilities', /\b(?:hydro|rogers|bell|telus|shaw|koodo|fido|freedom|internet|phone)/],
+  ['Healthcare', /\b(?:shoppers|rexall|pharma|dent|clinic)/],
+  ['Rent', /^rent\b|landlord/]
+];
+export function guessCategory(name, type) {
+  const n = name.trim().toLowerCase();
+  if (n.length < 3) return null;
+  const before = P.tx.find(x => x.type === type && [x.name, L(x.name)].some(y => y.toLowerCase() === n));
+  if (before) return before.cat;
+  return type === 'out' ? KNOWN.find(([, words]) => words.test(n))?.[0] || null : null;
+}

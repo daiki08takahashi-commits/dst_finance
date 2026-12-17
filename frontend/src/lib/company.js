@@ -1,6 +1,6 @@
 /* Business records. With the backend, every change goes to the C# service and comes back checked.
    Without it, the same changes are made here. */
-import { B, L, P, S, demo, r2, set, sum, today, uid } from './core.js';
+import { B, CLAIM_CATS, L, P, S, demo, r2, set, sum, today, uid } from './core.js';
 import { seedB } from './demo.js';
 import { api, now, save, session } from './session.js';
 import { bump, toast } from './ui.js';
@@ -14,8 +14,11 @@ export const PERM = {
 };
 export const can = p => (PERM[S.role] || '').split(' ').includes(p);
 export const me = () => B.emp.find(x => x.role === S.role) || B.emp[0];
-export const taxOf = x => r2(x.gross - x.gross / (1 + x.vat / 100));
-export const gross = i => r2(i.net * (1 + i.vat / 100));
+/* the taxes held inside a claim, and an invoice with its taxes on top */
+const inside = (gross, rate, beside) => r2((gross * rate) / (100 + rate + beside));
+export const taxOf = x => inside(x.gross, x.vat, x.pst || 0);
+export const pstOf = x => inside(x.gross, x.pst || 0, x.vat);
+export const gross = i => r2(i.net + r2((i.net * i.vat) / 100) + r2((i.net * (i.pst || 0)) / 100));
 export const late = i => !i.paid && i.due < today();
 export const level = p => (p > 100 ? 'bad' : p >= 80 ? 'warn' : 'ok');
 export const deptSpend = k =>
@@ -34,15 +37,20 @@ export async function openCompany() {
 }
 export async function newCompany(name) {
   S.role = 'Owner';
-  if (onServer()) take(await api('POST', '/business/start', { name, today: today() }));
+  if (onServer()) take(await api('POST', '/business/start', { name, owner: S.name || '', today: today() }));
   else {
     const bud = { Marketing: 500, 'Human resources': 500, Sales: 500, IT: 500, Operations: 500 };
-    set({ B: { demo: false, name, emp: [{ id: 'e0', name: S.name || 'Owner', role: 'Owner', dept: 'Operations' }], claims: [], inv: [], bud, other: {}, log: [] } });
+    set({ B: { demo: false, name, emp: [{ id: 'e0', name: S.name || 'Owner', role: 'Owner', dept: 'Operations' }], claims: [], inv: [], bud, other: {}, cats: [...CLAIM_CATS], log: [] } });
   }
   save();
 }
 
 const find = (list, id) => list.find(x => x.id === id);
+const free = (names, name, old) => {
+  if (names.some(n => n !== old && n.toLowerCase() === name.toLowerCase())) throw new Error('That name is already used.');
+};
+const drop = (list, id) => list.splice(list.findIndex(x => x.id === id), 1)[0];
+const rename = (book, old, name, value) => Object.fromEntries(Object.entries(book).map(([k, v]) => (k === old ? [name, value] : [k, v])));
 const LOCAL = {
   'claim.send': ({ claim }) => {
     B.claims.unshift({ id: uid(), st: 'Waiting', dept: B.emp.find(x => x.name === claim.who)?.dept || 'Operations', ...claim });
@@ -51,6 +59,20 @@ const LOCAL = {
   'claim.approve': ({ id }) => ((find(B.claims, id).st = 'Approved'), 'Approved claim: ' + find(B.claims, id).name),
   'claim.reject': ({ id }) => ((find(B.claims, id).st = 'Rejected'), 'Rejected claim: ' + find(B.claims, id).name),
   'claim.reopen': ({ id }) => ((find(B.claims, id).st = 'Waiting'), 'Reopened claim: ' + find(B.claims, id).name),
+  'claim.save': ({ id, claim }) => {
+    const c = find(B.claims, id);
+    if (claim.who !== c.who) c.dept = B.emp.find(x => x.name === claim.who)?.dept || c.dept;
+    Object.assign(c, claim);
+    return 'Changed claim: ' + c.name;
+  },
+  'claim.remove': ({ id }) => {
+    const c = drop(B.claims, id);
+    return `Deleted claim: ${c.name}, ${c.gross}`;
+  },
+  'invoice.remove': ({ id }) => {
+    const i = drop(B.inv, id);
+    return `Deleted invoice: ${i.id}, ${i.to}, ${i.net}`;
+  },
   'invoice.paid': ({ id }) => ((find(B.inv, id).paid = true), 'Recorded payment: ' + id),
   'invoice.unpaid': ({ id }) => ((find(B.inv, id).paid = false), 'Undid payment: ' + id),
   'invoice.save': ({ id, invoice }) => {
@@ -62,18 +84,57 @@ const LOCAL = {
   },
   'employee.save': ({ id, employee }) => {
     const old = find(B.emp, id);
+    free(B.emp.map(x => x.name), employee.name, old?.name);
     if (!old) return B.emp.push({ ...employee, id: uid() }), 'Added employee: ' + employee.name;
     if (old.role === 'Owner' && employee.role !== 'Owner' && B.emp.filter(x => x.role === 'Owner').length < 2)
       throw new Error('A business needs at least one owner.');
     const changed = old.role !== employee.role;
+    B.claims.filter(c => c.who === old.name).forEach(c => (c.who = employee.name));
     Object.assign(old, employee);
     return changed && `Changed role: ${employee.name} to ${employee.role}`;
   },
   'employee.remove': ({ id }) => {
-    const [x] = B.emp.splice(B.emp.findIndex(y => y.id === id), 1);
-    return 'Removed employee: ' + x.name;
+    if (find(B.emp, id).role === 'Owner' && B.emp.filter(x => x.role === 'Owner').length < 2)
+      throw new Error('A business needs at least one owner.');
+    return 'Removed employee: ' + drop(B.emp, id).name;
   },
-  'budget.save': ({ id, amount }) => ((B.bud[id] = Math.max(1, amount)), `Changed budget: ${id} to ${amount}`)
+  'department.save': ({ id, text, amount, other }) => {
+    free(Object.keys(B.bud), text, id);
+    if (!id) {
+      B.bud[text] = amount;
+      B.other[text] = other;
+      return 'Added department: ' + text;
+    }
+    B.other = rename({ ...Object.fromEntries(Object.keys(B.bud).map(k => [k, 0])), ...B.other }, id, text, other);
+    B.bud = rename(B.bud, id, text, amount);
+    [...B.emp, ...B.claims].filter(x => x.dept === id).forEach(x => (x.dept = text));
+    return id === text ? `Changed budget: ${text} to ${amount}` : `Renamed department: ${id} to ${text}`;
+  },
+  'department.remove': ({ id }) => {
+    if (B.emp.some(x => x.dept === id)) throw new Error('Move its employees to another department first.');
+    delete B.bud[id];
+    delete B.other[id];
+    return 'Removed department: ' + id;
+  },
+  'category.save': ({ id, text }) => {
+    free(B.cats, text, id);
+    if (!id) B.cats.push(text);
+    else {
+      B.cats[B.cats.indexOf(id)] = text;
+      B.claims.filter(c => c.cat === id).forEach(c => (c.cat = text));
+    }
+    return id ? `Renamed category: ${id} to ${text}` : 'Added category: ' + text;
+  },
+  'category.remove': ({ id }) => {
+    if (B.cats.length < 2) throw new Error('Keep at least one category.');
+    B.cats.splice(B.cats.indexOf(id), 1);
+    return 'Removed category: ' + id;
+  },
+  'company.save': ({ text }) => ((B.name = text), 'Changed business name: ' + text),
+  /* the made-up company follows the country that is chosen; real records are never changed */
+  'sample.rates': ({ amount, other }) => {
+    if (B.demo) [...B.claims, ...B.inv].forEach(x => Object.assign(x, { vat: amount, pst: other }));
+  }
 };
 /* true when the change was made */
 export async function change(action, data = {}) {
@@ -108,9 +169,9 @@ const give = async (data, name) => {
 const rows = biz => {
   if (biz)
     return [
-      ['Type', 'Reference', 'Person or customer', 'Department', 'Category', 'Date', 'Net', 'Tax', 'Gross', 'Status'],
-      ...B.claims.map(c => ['Claim', c.name, c.who, c.dept, c.cat, c.date, (c.gross - taxOf(c)).toFixed(2), taxOf(c).toFixed(2), c.gross.toFixed(2), c.st]),
-      ...B.inv.map(i => ['Invoice', i.id, i.to, '', '', i.due, i.net.toFixed(2), (gross(i) - i.net).toFixed(2), gross(i).toFixed(2), i.paid ? 'Paid' : 'Open'])
+      ['Type', 'Reference', 'Person or customer', 'Department', 'Category', 'Date', 'Net', 'Tax', 'Provincial tax', 'Gross', 'Status'],
+      ...B.claims.map(c => ['Claim', c.name, c.who, c.dept, c.cat, c.date, (c.gross - taxOf(c) - pstOf(c)).toFixed(2), taxOf(c).toFixed(2), pstOf(c).toFixed(2), c.gross.toFixed(2), c.st]),
+      ...B.inv.map(i => ['Invoice', i.id, i.to, '', '', i.due, i.net.toFixed(2), ((i.net * i.vat) / 100).toFixed(2), ((i.net * (i.pst || 0)) / 100).toFixed(2), gross(i).toFixed(2), i.paid ? 'Paid' : 'Open'])
     ];
   const kind = { in: 'Income', out: 'Expense', save: 'Savings', move: 'Transfer' };
   return [

@@ -1,7 +1,7 @@
 /* Home, Book, Insights, Plans, Wallets and Calendar */
 import { Icon } from '../components/Icon.jsx';
 import { save } from '../lib/session.js';
-import { Alert, Big, Btn, Card, Donut, Empty, Fold, Head, Lk, Meter, MonthNav, PctRing, Pill, Ring, Row, Seg, Sum, Switch, auto, dueOn } from '../components/parts.jsx';
+import { Alert, Big, Btn, Card, Donut, Empty, Fold, Head, Lk, Meter, MonthNav, Options, PctRing, Pill, Ring, Row, Seg, Sum, Switch, auto, dueOn } from '../components/parts.jsx';
 import { cmp, groups, monthly, net, pair, pct, range, tips } from '../lib/book.js';
 import { D, GK, L, P, S, addD, addM, alerts, bal, between, bom, bstat, budDay, calc, cats, daily, date, dfmt, diff, gOf, income, lvOf, mon, money, num, occ, owed, r2, saved, score, spend, sum, today } from '../lib/core.js';
 import { go, openSheet, setUi, ui } from '../lib/ui.js';
@@ -218,14 +218,19 @@ export const Book = () => {
         </div>
       </div>
       <div className="col">
-        <input
-          id="q"
-          type="search"
-          placeholder={L('Search')}
-          aria-label={L('Search shop, category or tag')}
-          value={ui.q}
-          onChange={ev => setUi({ q: ev.target.value, shown: 40 })}
-        />
+        <div className="find">
+          <input
+            id="q"
+            type="search"
+            placeholder={L('Search')}
+            aria-label={L('Search shop, category or tag')}
+            value={ui.q}
+            onChange={ev => setUi({ q: ev.target.value, shown: 40 })}
+          />
+          <select id="filter" aria-label={L('Show')} value={ui.show} onChange={ev => setUi({ show: ev.target.value, shown: 40 })}>
+            <Options list={[['', L('All')], ['in', L('Income')], ['save', L('Savings')], ...cats()]} />
+          </select>
+        </div>
         <Entries from={from} to={to} />
       </div>
     </>
@@ -234,7 +239,8 @@ export const Book = () => {
 const Entries = ({ from, to }) => {
   const q = ui.q.trim().toLowerCase(),
     words = x => [x.name, L(x.name), x.cat, L(x.cat), x.note, x.tags].join(' ').toLowerCase(),
-    list = P.tx.filter(x => (q ? words(x).includes(q) : x.date >= from && x.date <= to));
+    fits = x => !ui.show || x.type === ui.show || (x.type === 'out' && x.cat === ui.show),
+    list = P.tx.filter(x => fits(x) && (q ? words(x).includes(q) : x.date >= from && x.date <= to));
   if (!list.length)
     return (
       <Card>
@@ -242,8 +248,8 @@ const Entries = ({ from, to }) => {
           t={
             !P.tx.length
               ? L('Nothing here yet. Add your first expense or scan a receipt.')
-              : q
-                ? L('Nothing matches. Try a shorter search.')
+              : q || ui.show
+                ? L(q ? 'Nothing matches. Try a shorter search.' : 'Nothing like this in this month.')
                 : L('Nothing written down this month.')
           }
         >
@@ -260,6 +266,12 @@ const Entries = ({ from, to }) => {
     d === today() ? L('Today') : d === addD(today(), -1) ? L('Yesterday') : dfmt(d, { weekday: 'short', day: 'numeric', month: 'short' });
   return (
     <>
+      {(q || ui.show) && (
+        <p className="between b">
+          <span>{L('{0} found', list.length)}</span>
+          <span>{signed(r2(sum(list, x => (x.type === 'in' ? x.amt : -x.amt))))}</span>
+        </p>
+      )}
       {Object.entries(days).map(([d, items]) => (
         <Card c="day" key={d}>
           <div className="hd">

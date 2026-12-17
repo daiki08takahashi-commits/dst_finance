@@ -354,7 +354,8 @@ def put_book(body: m.Book, user: User):
 
 @app.post("/api/business/start")
 def start_company(body: m.StartCompany, user: User):
-    company = sample.company(body.today, json.loads(user["settings"]).get("vat", 5)) if body.sample else sample.empty(body.name)
+    settings = json.loads(user["settings"])
+    company = sample.company(body.today, settings.get("vat", 5), settings.get("pst", 0)) if body.sample else sample.empty(body.name, body.owner)
     with db.connect() as d:
         old = d.execute("SELECT sample FROM companies WHERE user_id = ?", (user["id"],)).fetchone()
         if old and not old["sample"]:
@@ -391,13 +392,14 @@ def personal_rows(p: dict) -> list[list]:
 
 
 def company_rows(c: dict) -> list[list]:
-    rows = [["Type", "Reference", "Person or customer", "Department", "Category", "Date", "Net", "Tax", "Gross", "Status"]]
+    rows = [["Type", "Reference", "Person or customer", "Department", "Category", "Date", "Net", "Tax", "Provincial tax", "Gross", "Status"]]
     for x in c["claims"]:
-        tax = round(x["gross"] - x["gross"] / (1 + x["vat"] / 100), 2)
-        rows.append(["Claim", x["name"], x["who"], x["dept"], x["cat"], x["date"], f"{x['gross'] - tax:.2f}", f"{tax:.2f}", f"{x['gross']:.2f}", x["st"]])
+        both = 100 + x["vat"] + x["pst"]
+        tax, pst = round(x["gross"] * x["vat"] / both, 2), round(x["gross"] * x["pst"] / both, 2)
+        rows.append(["Claim", x["name"], x["who"], x["dept"], x["cat"], x["date"], f"{x['gross'] - tax - pst:.2f}", f"{tax:.2f}", f"{pst:.2f}", f"{x['gross']:.2f}", x["st"]])
     for x in c["inv"]:
-        tax = round(x["net"] * x["vat"] / 100, 2)
-        rows.append(["Invoice", x["id"], x["to"], "", "", x["due"], f"{x['net']:.2f}", f"{tax:.2f}", f"{x['net'] + tax:.2f}", "Paid" if x["paid"] else "Open"])
+        tax, pst = round(x["net"] * x["vat"] / 100, 2), round(x["net"] * x["pst"] / 100, 2)
+        rows.append(["Invoice", x["id"], x["to"], "", "", x["due"], f"{x['net']:.2f}", f"{tax:.2f}", f"{pst:.2f}", f"{x['net'] + tax + pst:.2f}", "Paid" if x["paid"] else "Open"])
     return rows
 
 
