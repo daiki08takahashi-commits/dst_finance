@@ -37,6 +37,11 @@ app.MapPost("/apply", (Change change) =>
     catch (NotAllowed e) { return Results.Json(new { error = e.Message }, statusCode: 403); }
     catch (NotValid e) { return Results.Json(new { error = e.Message }, statusCode: 422); }
 });
+app.MapPost("/check", (Company company) =>
+{
+    try { return Results.Ok(Rules.Check(company)); }
+    catch (NotValid e) { return Results.Json(new { error = e.Message }, statusCode: 422); }
+});
 app.MapPost("/tax", (Company company) => Rules.Tax(company));
 
 Console.WriteLine($"business (C#) on {host}:8083");

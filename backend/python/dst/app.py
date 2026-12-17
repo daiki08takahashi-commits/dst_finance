@@ -349,6 +349,28 @@ def put_book(body: m.Book, user: User):
     return {"rev": rev + 1, "outlook": engines.outlook(book, body.today)}
 
 
+@app.post("/api/restore")
+def restore(body: m.Restore, user: User):
+    """Replaces everything with a backup, in one step: either all of it is accepted, or nothing changes."""
+    uid, company = user["id"], body.company and body.company.model_dump(exclude_none=True)
+    if company:
+        if not engines.check_company(company):
+            raise HTTPException(422, "invalid")
+        company["log"].insert(0, {"who": body.profile.first or "Owner", "what": "Restored from a backup", "at": body.now})
+    with db.connect() as d:
+        try:
+            db.write_personal(d, uid, body.personal)
+            d.execute("DELETE FROM companies WHERE user_id = ?", (uid,))
+            if company:
+                db.write_company(d, uid, company)
+        except sqlite3.IntegrityError:
+            raise HTTPException(422, "invalid") from None
+        profile = body.profile.model_dump_json(exclude_none=True)
+        # a new revision, so that another open device reloads instead of writing its old copy back
+        d.execute("UPDATE users SET rev = rev + 1, profile_enc = ?, settings = ? WHERE id = ?", (sec.seal(profile, uid), body.settings.model_dump_json(), uid))
+    return {}
+
+
 # ---- business: the C# service decides, this only stores what it returns ----
 
 

@@ -1,4 +1,5 @@
 """Runs the whole backend: Python with the real C++, Ruby, Java and C# parts."""
+import json
 import base64
 import os
 import socket
@@ -227,6 +228,33 @@ def test_manitoba_tax_and_editing_everything(me):
     assert c["name"] == "Prairie Ltd" and list(c["bud"]) == ["Marketing", "Human resources", "Shop", "Operations", "Legal"]
     assert c["cats"][-1] == "Fuel" and c["inv"] == [] and c["other"]["Shop"] == 20 and c["claims"][0]["pst"] == 7
     assert "100.00,5.00,7.00,112.00" in me.post("/api/report", json={"kind": "business", "format": "csv", "today": TODAY}).text
+
+
+def test_restore_replaces_all_or_nothing(me, web):
+    me.post("/api/business/start", json={"name": "x", "sample": True, "today": TODAY})
+    tx = {"id": "t1", "date": TODAY, "time": "09:00", "type": "out", "amt": 12.5, "cat": "Groceries", "name": "Bread", "note": "", "acc": "main"}
+    put(me, book(tx=[tx]), profile={"first": "Miko"})
+    look = lambda: me.get("/api/book", params={"today": TODAY}).json()  # noqa: E731
+    before = look()
+    saved = {"now": f"{TODAY} 11:00", "personal": before["personal"], "profile": before["profile"], "settings": before["settings"], "company": before["business"]["company"]}
+    # lose everything, then put it back
+    assert me.post("/api/restore", json={**saved, "personal": book(), "company": None}).status_code == 200
+    empty = look()
+    assert empty["personal"]["tx"] == [] and empty["business"] is None
+    assert me.post("/api/restore", json=saved).status_code == 200
+    after = look()
+    assert after["personal"] == before["personal"] and after["profile"] == before["profile"]
+    log = after["business"]["company"].pop("log")
+    assert log[0]["what"] == "Restored from a backup" and log[1:] == before["business"]["company"].pop("log")
+    assert after["business"]["company"] == before["business"]["company"]
+    assert put(me, book(), rev=before["rev"]).status_code == 409, "an older copy cannot overwrite the restored book"
+    # a damaged file changes nothing
+    bad = json.loads(json.dumps(saved))
+    bad["company"]["emp"][0]["role"] = "Boss"
+    assert me.post("/api/restore", json=bad).status_code == 422
+    twice = {**saved, "personal": book(tx=[tx, tx])}
+    assert me.post("/api/restore", json=twice).status_code == 422
+    assert look()["personal"] == after["personal"] and look()["rev"] == after["rev"]
 
 
 def test_an_older_database_gets_the_new_columns(tmp_path, monkeypatch):

@@ -101,6 +101,13 @@ export const Vault = (() => {
     pending = null;
 
   return {
+    /* a backup file: locked with its own password, readable by any copy of the app */
+    async pack(data, password) {
+      return lock(te.encode(JSON.stringify(data)), password);
+    },
+    async unpack(slot, password) {
+      return JSON.parse(td.decode(await unlock(slot, password)));
+    },
     account,
     totp,
     newSecret: () => b32(rnd(20)),

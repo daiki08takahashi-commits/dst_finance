@@ -149,6 +149,14 @@ def business(change: dict) -> tuple[int, dict]:
     return r.status_code, r.json()
 
 
+def check_company(company: dict) -> bool:
+    r = _http.post(f"{config.BUSINESS_URL}/check", json=company, headers=_headers())
+    if r.status_code == 422:
+        return False
+    r.raise_for_status()
+    return True
+
+
 def company_tax(company: dict) -> dict:
     r = _http.post(f"{config.BUSINESS_URL}/tax", json=company, headers=_headers())
     r.raise_for_status()

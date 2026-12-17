@@ -93,6 +93,10 @@ On Render's free plan the app sleeps after 15 minutes and **forgets every accoun
 
 `data/` holds your database and its keys. `.gitignore` keeps it off GitHub. Back it up somewhere private: without `dst_data_key.txt` the encrypted parts cannot be read again.
 
+## Backups
+
+**Settings > Your data > Download backup** makes one encrypted file with the whole book. **Restore** brings it back, also into a new account or another copy of the app. Nobody can open the file without its password.
+
 ## Login and privacy
 
 - Passwords and recovery codes are stored as Argon2 hashes.

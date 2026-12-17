@@ -64,6 +64,13 @@ static class Tests
         Check("but not a reviewed one", Throws<NotValid>(() => Rules.Apply(done)));
         Check("an accountant cannot delete claims", Throws<NotAllowed>(() => Rules.Apply(Do("Accountant", "claim.remove", "c"))));
         Check("real records keep their tax rate", Rules.Apply(Named("sample.rates", "", "", 20)).Inv[0].Vat == 5);
+        Check("a sound backup is accepted", !Throws<NotValid>(() => Rules.Check(Sample())));
+        var broken = Sample();
+        broken.Emp[0].Role = "Boss";
+        Check("a backup with an unknown role is refused", Throws<NotValid>(() => Rules.Check(broken)));
+        var twins = Sample();
+        twins.Claims.Add(twins.Claims[0]);
+        Check("a backup with a repeated record is refused", Throws<NotValid>(() => Rules.Check(twins)));
         return failed;
     }
 }

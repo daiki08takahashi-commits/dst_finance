@@ -154,7 +154,7 @@ export async function change(action, data = {}) {
 }
 
 /* ---- reports: made by the Java service, or here when there is no backend ---- */
-const give = async (data, name) => {
+export const give = async (data, name) => {
   if (self.claude?.use) {
     const dl = await Promise.race([self.claude.use('downloads'), new Promise(r => setTimeout(() => r(null), 8000))]).catch(() => null);
     if (!dl) return toast(L('Downloads are not available in this view.'));

@@ -250,3 +250,47 @@ class Report(Model):
     kind: Literal["personal", "business"]
     format: Literal["csv", "pdf"]
     today: Day
+
+
+# ---- a whole company, from a backup file ----
+
+
+class StaffMember(Employee):
+    id: Id
+
+
+class SavedClaim(Claim):
+    id: Id
+    dept: Name
+    st: Literal["Waiting", "Approved", "Rejected"]
+
+
+class SavedInvoice(Invoice):
+    id: Id
+    paid: bool
+
+
+class LogEntry(Model):
+    who: Name
+    what: Annotated[str, StringConstraints(max_length=500)]
+    at: Annotated[str, StringConstraints(pattern=r"^\d{4}-\d\d-\d\d \d\d:\d\d$")]
+
+
+class Company(Model):
+    demo: bool = False
+    name: Name
+    emp: list[StaffMember] = Field(min_length=1, max_length=2000)
+    claims: list[SavedClaim] = Field(max_length=50_000)
+    inv: list[SavedInvoice] = Field(max_length=50_000)
+    bud: dict[Name, Positive] = Field(max_length=200)
+    other: dict[Name, Positive] = Field(default={}, max_length=200)
+    cats: list[Name] = Field(min_length=1, max_length=200)
+    log: list[LogEntry] = Field(default=[], max_length=100_000)
+
+
+class Restore(Model):
+    now: Annotated[str, StringConstraints(pattern=r"^\d{4}-\d\d-\d\d \d\d:\d\d$")]
+    personal: Personal
+    profile: Profile
+    settings: Settings
+    company: Company | None = None

@@ -5,6 +5,7 @@ import { Alert, Big, Btn, Card, Donut, Empty, Fold, Head, Lk, Meter, MonthNav, O
 import { cmp, groups, monthly, net, pair, pct, range, tips } from '../lib/book.js';
 import { D, GK, L, P, S, addD, addM, alerts, bal, between, bom, bstat, budDay, calc, cats, daily, date, dfmt, diff, gOf, income, lvOf, mon, money, num, occ, owed, r2, saved, score, spend, sum, today } from '../lib/core.js';
 import { go, openSheet, setUi, ui } from '../lib/ui.js';
+import { openRestore } from './backup.jsx';
 import {
   AddSheet,
   BillSheet,
@@ -104,6 +105,7 @@ export const Home = () => {
                 {!finished && <Icon n="nx" />}
               </button>
             ))}
+            {!P.tx.length && <Lk onClick={openRestore}>{L('I have a backup to restore')}</Lk>}
           </Card>
         )}
         {!!budgets.length && (

@@ -5,10 +5,12 @@ import { Sheet, done } from '../components/Sheet.jsx';
 import { Btn, Card, Fold, Head, Inp, Lk, Options, Row, Seg, Sel, Switch, TaxField, readRate } from '../components/parts.jsx';
 import { change as changeCompany, openCompany, report } from '../lib/company.js';
 import { B, LANGS, L, PROV, REG, S, cats, date, demo, iso, rateName, taxRates, today } from '../lib/core.js';
+import { lastBackup } from '../lib/backup.js';
 import { readPhoto } from '../lib/receipt.js';
 import { api, back, leave, leaveDemo, refreshAccount, save, session } from '../lib/session.js';
 import { closeSheet, formData, go, openSheet, setUi, toast, ui } from '../lib/ui.js';
 import { Password, RecoveryCode, TwoStep, WRONG_CODE, digits } from './auth.jsx';
+import { openBackup, openRestore } from './backup.jsx';
 import { CategorySheet } from './sheets.jsx';
 
 export const Avatar = ({ c = '' }) => {
@@ -165,6 +167,21 @@ export const Settings = () => (
             ? L('Your book is kept in the database of your DST Finance server. Names, notes and personal information are encrypted there.')
             : L('Your book is kept in this browser, on this device. Clearing browser data removes it.')}
         </p>
+        {!demo && (
+          <>
+            <div className="two">
+              <Btn c="p s" onClick={openBackup}>
+                {L('Download backup')}
+              </Btn>
+              <Btn c="s" onClick={openRestore}>
+                {L('Restore')}
+              </Btn>
+            </div>
+            <p className="note" style={{ margin: '12px 0 22px' }}>
+              {lastBackup() ? L('Last backup on this device: {0}', date(lastBackup())) : L('You have not made a backup on this device yet.')}
+            </p>
+          </>
+        )}
         <div className="two">
           <Btn c="s" onClick={() => report('csv')}>
             {L('Export CSV')}

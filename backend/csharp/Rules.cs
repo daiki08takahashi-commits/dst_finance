@@ -242,6 +242,35 @@ public static class Rules
         return c;
     }
 
+    /// <summary>Checks a whole company that comes from a backup file, by the same rules as single changes.</summary>
+    public static Company Check(Company c)
+    {
+        Text(c.Name, 100);
+        if (!c.Emp.Any(p => p.Role == "Owner")) throw new NotValid("A business needs at least one owner.");
+        if (c.Cats.Count == 0) throw new NotValid("Keep at least one category.");
+        void Unique(IEnumerable<string> names)
+        {
+            if (names.GroupBy(n => n.ToLowerInvariant()).Any(g => g.Count() > 1)) throw new NotValid("That name is already used.");
+        }
+        Unique(c.Emp.Select(p => p.Name)); Unique(c.Emp.Select(p => p.Id)); Unique(c.Claims.Select(p => p.Id)); Unique(c.Inv.Select(p => p.Id)); Unique(c.Cats); Unique(c.Bud.Keys);
+        foreach (var p in c.Emp)
+        {
+            Text(p.Name, 80);
+            if (!Allowed.ContainsKey(p.Role)) throw new NotValid("Unknown role.");
+            if (!c.Bud.ContainsKey(p.Dept)) throw new NotValid("Unknown department.");
+        }
+        foreach (var p in c.Claims)
+        {
+            Text(p.Name); Money(p.Gross); Rate(p.Vat); Rate(p.Pst); Day(p.Date);
+            if (p.St is not ("Waiting" or "Approved" or "Rejected")) throw new NotValid("That record was not found.");
+        }
+        foreach (var p in c.Inv) { Text(p.To); Money(p.Net); Rate(p.Vat); Rate(p.Pst); Day(p.Due); }
+        foreach (var p in c.Bud) { Text(p.Key, 60); Money(p.Value); }
+        foreach (var p in c.Other) Money(p.Value);
+        foreach (var p in c.Cats) Text(p, 60);
+        return c;
+    }
+
     /// <summary>One tax held inside a price that includes it, and perhaps a second tax beside it.</summary>
     public static decimal TaxInside(decimal gross, decimal rate, decimal beside = 0) => decimal.Round(gross * rate / (100 + rate + beside), 2);
     public static decimal TaxOnTop(decimal net, decimal rate) => decimal.Round(net * rate / 100, 2);

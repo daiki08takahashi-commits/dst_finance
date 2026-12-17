@@ -74,6 +74,12 @@ const local = {
     touch(true);
   },
   write: () => Vault.write({ name: S.name, prof: S.prof, ws: S.ws, P, B }),
+  async restore(b) {
+    Object.assign(S, b.settings, { prof: b.profile, name: b.profile.first || '' });
+    if (b.company) b.company.log.unshift({ who: S.name || 'Owner', what: 'Restored from a backup', at: `${today()} ${now()}` });
+    set({ P: b.personal, B: b.company });
+    await this.write();
+  },
   logout: () => Vault.out(),
   changePassword: (old, next) => Vault.change(old, next),
   async changeEmail(password, email) {
@@ -146,6 +152,8 @@ const server = {
     rev = r.rev;
     return r.outlook;
   },
+  restore: b =>
+    post('/restore', { now: `${today()} ${now()}`, personal: b.personal, profile: b.profile, settings: b.settings, company: b.company }),
   logout: () => post('/logout').catch(() => {}),
   changePassword: (password, next) => tell(async () => (await post('/me/password', { password, new: next }), true), { 403: false, 429: false }),
   changeEmail: (password, email) =>
