@@ -1,0 +1,9 @@
+// Cloudflare Workers reads this file. It shows the screens in dist/ and passes /api on to Render.
+{
+  "name": "dst-finance",
+  "main": "worker.js",
+  "compatibility_date": "2026-06-01",
+  "workers_dev": true, // gives the app a public address ending in .workers.dev
+  "assets": { "directory": "./dist", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
+  "vars": { "DST_API": "https://dst-finance.onrender.com" }
+}
