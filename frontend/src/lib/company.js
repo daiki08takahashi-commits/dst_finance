@@ -1,6 +1,7 @@
 /* Business records. With the backend, every change goes to the C# service and comes back checked.
    Without it, the same changes are made here. */
 import { B, CLAIM_CATS, L, P, S, demo, r2, set, sum, today, uid } from './core.js';
+import { Copy } from './copy.js';
 import { seedB } from './demo.js';
 import { api, now, save, session } from './session.js';
 import { bump, toast } from './ui.js';
@@ -27,6 +28,7 @@ export const deptSpend = k =>
 const onServer = () => session.mode === 'server' && !demo;
 const take = r => {
   set({ B: r.company, T: r.tax });
+  Copy.soon();
   bump();
 };
 
@@ -188,7 +190,12 @@ export async function report(format) {
   const kind = S.ws,
     name = `dst-finance-${kind}-${today()}.${format}`;
   try {
-    if (onServer()) return await give(await api('POST', '/report', { kind, format, today: today() }, true), name);
+    if (onServer()) {
+      const file = await api('POST', '/report', { kind, format, today: today() }, true).catch(x => {
+        if (x.status !== 503) throw x; // the Java part is down: the same report is made here instead
+      });
+      if (file) return await give(file, name);
+    }
     const table = rows(kind === 'business');
     if (format === 'csv') return await give('\ufeff' + table.map(r => r.map(cell).join(',')).join('\r\n'), name);
     self.jspdf ||

@@ -4,6 +4,7 @@
 import { B, CLAIM_CATS, DEF, L, P, S, blankP, demo, nextOf, plain, set, store, today, uid } from './core.js';
 import { seedP } from './demo.js';
 import { Vault } from './vault.js';
+import { Copy } from './copy.js';
 import { bump, setUi, toast, ui } from './ui.js';
 
 export const session = { mode: 'local', account: null };
@@ -130,14 +131,49 @@ const tell = async (work, answers) => {
   }
 };
 const refresh = async () => (session.account = await api('GET', '/me'));
+let pending = null; // the login that still waits for its two-step code
 const server = {
-  resume: () => tell(async () => !!(await refresh()), { 401: false }),
-  create: (email, password) => tell(async () => ({ code: (await post('/register', { email, password })).recovery }), { 409: { error: 'exists' } }),
-  login: (email, password) =>
-    tell(async () => ((await post('/login', { email, password })).next === 'code' ? 'code' : 'ok'), { 401: 'bad', 422: 'bad', 429: 'wait' }),
-  second: code => tell(async () => (await post('/login/code', { code }), 'ok'), { 401: 'bad', 422: 'bad', 429: 'wait' }),
+  resume: () =>
+    tell(
+      async () => {
+        await refresh();
+        await Copy.resume();
+        return true;
+      },
+      { 401: false }
+    ),
+  create: (email, password) =>
+    tell(
+      async () => {
+        const { recovery } = await post('/register', { email, password });
+        await Copy.start(email, password);
+        return { code: recovery };
+      },
+      { 409: { error: 'exists' } }
+    ),
+  async login(email, password) {
+    const r = await tell(async () => ((await post('/login', { email, password })).next === 'code' ? 'code' : 'ok'), { 401: 'bad', 422: 'bad', 429: 'wait' });
+    if (r === 'ok') await Copy.start(email, password);
+    if (r === 'code') pending = [email, password];
+    // the password opens the copy on this device, yet the server does not know it: the account is gone there
+    if (r === 'bad' && (await Copy.find(email, password))) return 'gone';
+    return r;
+  },
+  async second(code) {
+    const r = await tell(async () => (await post('/login/code', { code }), 'ok'), { 401: 'bad', 422: 'bad', 429: 'wait' });
+    if (r === 'ok' && pending) await Copy.start(...pending);
+    if (r === 'ok') pending = null;
+    return r;
+  },
   recover: (email, code, password) =>
-    tell(async () => ({ code: (await post('/recover', { email, code, password })).recovery }), { 401: { error: 'bad' }, 429: { error: 'wait' } }),
+    tell(
+      async () => {
+        const { recovery } = await post('/recover', { email, code, password });
+        await Copy.start(email, password, true);
+        return { code: recovery };
+      },
+      { 401: { error: 'bad' }, 429: { error: 'wait' } }
+    ),
   async open() {
     const b = await api('GET', '/book?today=' + today());
     rev = b.rev;
@@ -145,6 +181,7 @@ const server = {
     set({ P: b.personal || blankP(), B: b.business?.company || null, T: b.business?.tax || null, outlook: b.outlook });
     await refresh();
     touch(true);
+    Copy.soon();
   },
   async write() {
     const { name, prof, role, ...settings } = S;
@@ -154,15 +191,45 @@ const server = {
   },
   restore: b =>
     post('/restore', { now: `${today()} ${now()}`, personal: b.personal, profile: b.profile, settings: b.settings, company: b.company }),
-  logout: () => post('/logout').catch(() => {}),
-  changePassword: (password, next) => tell(async () => (await post('/me/password', { password, new: next }), true), { 403: false, 429: false }),
+  async logout() {
+    await Copy.now();
+    await Copy.stop();
+    await post('/logout').catch(() => {});
+  },
+  changePassword: (password, next) =>
+    tell(
+      async () => {
+        await post('/me/password', { password, new: next });
+        await Copy.start(session.account.email, next, true);
+        Copy.soon();
+        return true;
+      },
+      { 403: false, 429: false }
+    ),
   changeEmail: (password, email) =>
-    tell(async () => (await post('/me/email', { password, email }), true), { 403: 'password', 429: 'password', 409: 'exists' }),
+    tell(
+      async () => {
+        await post('/me/email', { password, email });
+        await Copy.forget(session.account.email);
+        await Copy.start(email, password);
+        Copy.soon();
+        return true;
+      },
+      { 403: 'password', 429: 'password', 409: 'exists' }
+    ),
   newRecovery: password => tell(async () => (await post('/me/recovery', { password })).recovery, { 403: null, 429: null }),
   tfaStart: async () => (await post('/me/2fa/start')).secret,
   tfaOn: code => tell(async () => (await post('/me/2fa/on', { code }), true), { 403: false, 422: false }),
   tfaOff: password => tell(async () => (await post('/me/2fa/off', { password }), true), { 403: false, 429: false }),
-  remove: password => tell(async () => (await post('/me/delete', { password }), true), { 403: false, 429: false })
+  remove: password =>
+    tell(
+      async () => {
+        await post('/me/delete', { password });
+        await Copy.forget(session.account.email);
+        return true;
+      },
+      { 403: false, 429: false }
+    )
 };
 export let back = local;
 export const refreshAccount = async () => {
@@ -180,11 +247,14 @@ export async function flush() {
       dirty = false;
       try {
         const result = await back.write();
+        Copy.soon();
         if (result && !dirty) {
           set({ outlook: result });
           bump();
         }
       } catch (x) {
+        // the server no longer knows this login: what is on the screen is kept here before it closes
+        if (x.status === 401) await Copy.now();
         if (x.status === 401) return leave(L('You were logged out. Log in again to continue.'));
         if (x.status === 409) {
           await back.open();
@@ -265,18 +335,28 @@ export const touch = force => {
     seen = last;
   }
 };
-/* Is there a backend at this address? One that is still waking up is waited for:
+/* Is there a backend at this address? One that is asleep or out of reach is waited for:
    opening the browser-only book by mistake would look as if the account were gone. */
 async function findServer() {
   for (;;) {
+    let text;
     try {
       const r = await fetch('/api/health');
-      if (r.ok) return (await r.json()).app === 'dst-finance';
+      if (r.ok) {
+        const found = await r.json().then(
+          x => x.app === 'dst-finance',
+          () => false
+        );
+        if (found) store.set('dst.server', '1');
+        return found;
+      }
       if (r.status < 500) return false;
+      text = L('Waking up the server. This can take a minute.');
     } catch {
-      return false;
+      if (!store.get('dst.server')) return false;
+      text = L('No connection. Your book opens as soon as you are online again.');
     }
-    document.getElementById('root').innerHTML = `<main class="auth"><p class="c" role="status">${L('Waking up the server. This can take a minute.')}</p></main>`;
+    document.getElementById('root').innerHTML = `<main class="auth"><p class="c" role="status">${text}</p></main>`;
     await new Promise(r => setTimeout(r, 3000));
   }
 }

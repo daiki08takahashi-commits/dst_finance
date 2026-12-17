@@ -1,33 +1,35 @@
-"""The relational database (SQLite) and how a book is written to and read from its tables."""
+"""The SQLite database. Every statement uses placeholders, never text pasted into SQL."""
 import json
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import config, sample
-from .models import Personal
-from .security import seal, unseal
+from . import config, upgrade
+from .security import mark, seal, unseal
 
 SCHEMA = (Path(__file__).parent / "schema.sql").read_text()
 
 
 def setup() -> None:
     config.DATA.mkdir(parents=True, exist_ok=True)
-    with connect() as db:
-        db.executescript("PRAGMA journal_mode = WAL;" + SCHEMA)
-        # columns that a database from an earlier version does not have yet
-        for table, column in (("companies", "categories TEXT NOT NULL DEFAULT '[]'"), ("claims", "pst_rate NUMERIC NOT NULL DEFAULT 0"), ("invoices", "pst_rate NUMERIC NOT NULL DEFAULT 0")):
-            if column.split()[0] not in [r["name"] for r in db.execute(f"PRAGMA table_info({table})")]:
-                db.execute(f"ALTER TABLE {table} ADD COLUMN {column}")
+    with connect(strict=False) as db:
+        moved = upgrade.needed(db)
+        if moved:
+            upgrade.run(db, SCHEMA, write_personal, write_company)
+    plain = sqlite3.connect(config.DATA / "dst.sqlite3", isolation_level=None)
+    plain.executescript("PRAGMA journal_mode = WAL;" + SCHEMA)
+    if moved:  # wipe the readable rows out of the file as well
+        plain.executescript("VACUUM; PRAGMA wal_checkpoint(TRUNCATE);")
+    plain.close()
 
 
 @contextmanager
-def connect() -> Iterator[sqlite3.Connection]:
+def connect(strict: bool = True) -> Iterator[sqlite3.Connection]:
     """One transaction: everything inside is saved together, or not at all."""
     db = sqlite3.connect(config.DATA / "dst.sqlite3", timeout=10, isolation_level=None)
     db.row_factory = sqlite3.Row
-    db.execute("PRAGMA foreign_keys = ON")
+    db.execute(f"PRAGMA foreign_keys = {'ON' if strict else 'OFF'}")
     try:
         db.execute("BEGIN IMMEDIATE")
         yield db
@@ -41,93 +43,78 @@ def connect() -> Iterator[sqlite3.Connection]:
         db.close()
 
 
-PERSONAL = ("wallets", "recurring", "goals", "debts", "transactions", "budgets")
+def _pack(value) -> str:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
 
 
-def _insert(db: sqlite3.Connection, table: str, rows: list[tuple]) -> None:
-    if rows:
-        db.executemany(f"INSERT INTO {table} VALUES ({','.join('?' * len(rows[0]))})", rows)
+def _store(db: sqlite3.Connection, table: str, uid: int, rows: Iterable[tuple[str, dict | list]], ordered: bool = True) -> int:
+    """Makes a table match these rows and writes only what is different. Answers how many rows were encrypted again."""
+    have = {r["id"]: (r["pos"], r["mark"]) for r in db.execute(f"SELECT id, pos, mark FROM {table} WHERE user_id = ?", (uid,))}
+    seen, put, move = set(), [], []
+    for i, (name, value) in enumerate(rows):
+        key, pos, text = mark(f"{table}:{name}", uid), i if ordered else 0, _pack(value)
+        if key in seen:
+            raise sqlite3.IntegrityError(f"the same id twice in {table}")
+        seen.add(key)
+        print_ = mark(text, uid)
+        old = have.get(key)
+        if old is None or old[1] != print_:
+            put.append((uid, key, pos, print_, seal(text, uid)))
+        elif old[0] != pos:
+            move.append((pos, uid, key))
+    db.executemany(f"INSERT INTO {table} VALUES (?,?,?,?,?) ON CONFLICT (user_id, id) DO UPDATE SET pos = excluded.pos, mark = excluded.mark, data_enc = excluded.data_enc", put)
+    db.executemany(f"UPDATE {table} SET pos = ? WHERE user_id = ? AND id = ?", move)
+    db.executemany(f"DELETE FROM {table} WHERE user_id = ? AND id = ?", [(uid, k) for k in have.keys() - seen])
+    return len(put)
 
 
-def write_personal(db: sqlite3.Connection, uid: int, p: Personal) -> None:
-    for table in PERSONAL:
-        db.execute(f"DELETE FROM {table} WHERE user_id = ?", (uid,))
-    s = lambda v: seal(v, uid)  # noqa: E731
-    _insert(db, "wallets", [(uid, w.id, i, s(w.name), w.type, w.open, w.due) for i, w in enumerate(p.acc)])
-    _insert(db, "recurring", [(uid, r.id, i, r.type, s(r.name), r.amt, r.cat, r.freq, r.next, r.day, r.every, r.acc, r.payday, r.sub, r.unused) for i, r in enumerate(p.rec)])
-    _insert(db, "goals", [(uid, g.id, i, s(g.name), g.target, g.open, g.by) for i, g in enumerate(p.goals)])
-    _insert(db, "debts", [(uid, d.id, i, s(d.name), d.kind, d.open, d.rate, d.min, d.due) for i, d in enumerate(p.debts)])
-    _insert(db, "budgets", [(uid, k, v) for k, v in p.bud.items()])
-    _insert(
-        db,
-        "transactions",
-        [
-            (uid, t.id, t.date, t.time, t.type, t.amt, t.cat, s(t.name), s(t.note or None), t.acc, t.to, t.goal, t.debt, t.rec, t.tax,
-             s(json.dumps([i.model_dump() for i in t.items])) if t.items else None, s(t.img))
-            for t in p.tx
-        ],
-    )
-    rest = p.model_dump(include={"splits", "chat", "cats", "plan", "st"})
-    db.execute("UPDATE users SET state_enc = ? WHERE id = ?", (s(json.dumps(rest)), uid))
+def _load(db: sqlite3.Connection, table: str, uid: int) -> list:
+    return [json.loads(unseal(r["data_enc"], uid)) for r in db.execute(f"SELECT data_enc FROM {table} WHERE user_id = ? ORDER BY pos, rowid", (uid,))]
+
+
+LISTS = {"wallets": "acc", "recurring": "rec", "goals": "goals", "debts": "debts", "transactions": "tx"}
+REST = ("splits", "chat", "cats", "plan", "st")
+
+
+def write_personal(db: sqlite3.Connection, uid: int, p: dict) -> int:
+    n = sum(_store(db, table, uid, ((x["id"], x) for x in p[key]), ordered=table != "transactions") for table, key in LISTS.items())
+    n += _store(db, "budgets", uid, ((k, [k, v]) for k, v in p["bud"].items()))
+    db.execute("UPDATE users SET state_enc = ? WHERE id = ?", (seal(_pack({k: p[k] for k in REST if k in p}), uid), uid))
+    return n
 
 
 def read_personal(db: sqlite3.Connection, uid: int) -> dict | None:
     state = db.execute("SELECT state_enc FROM users WHERE id = ?", (uid,)).fetchone()["state_enc"]
     if state is None:
         return None
-    u = lambda v: unseal(v, uid)  # noqa: E731
-    rows = lambda table, order="pos": db.execute(f"SELECT * FROM {table} WHERE user_id = ? ORDER BY {order}", (uid,))  # noqa: E731
-    tx = []
-    for r in rows("transactions", "date DESC, time DESC, rowid"):
-        t = {"id": r["id"], "date": r["date"], "time": r["time"], "type": r["type"], "amt": r["amount"], "cat": r["category"], "name": u(r["name_enc"]), "note": u(r["note_enc"]) or "", "acc": r["wallet_id"]}
-        extra = {"to": r["to_wallet_id"], "goal": r["goal_id"], "debt": r["debt_id"], "rec": r["recurring_id"], "tax": r["tax"], "img": u(r["receipt_enc"])}
-        t |= {k: v for k, v in extra.items() if v is not None}
-        if r["items_enc"]:
-            t["items"] = json.loads(u(r["items_enc"]))
-        tx.append(t)
-    return {
-        "demo": False,
-        "acc": [{"id": r["id"], "name": u(r["name_enc"]), "type": r["type"], "open": r["opening"], "due": r["due"]} for r in rows("wallets")],
-        "rec": [
-            {"id": r["id"], "type": r["type"], "name": u(r["name_enc"]), "amt": r["amount"], "cat": r["category"], "freq": r["freq"], "next": r["next"], "day": r["day"], "every": r["every"], "acc": r["wallet_id"], "payday": bool(r["payday"]), "sub": bool(r["subscription"]), "unused": bool(r["unused"])}
-            for r in rows("recurring")
-        ],
-        "goals": [{"id": r["id"], "name": u(r["name_enc"]), "target": r["target"], "open": r["opening"], "by": r["due"]} for r in rows("goals")],
-        "debts": [{"id": r["id"], "name": u(r["name_enc"]), "kind": r["kind"], "open": r["opening"], "rate": r["rate"], "min": r["minimum"], "due": r["due"]} for r in rows("debts")],
-        "bud": {r["category"]: r["amount"] for r in rows("budgets", "rowid")},
-        "tx": tx,
-        **json.loads(u(state)),
-    }
+    book = {key: _load(db, table, uid) for table, key in LISTS.items()}
+    book["tx"].sort(key=lambda t: (t["date"], t["time"]), reverse=True)
+    return {"demo": False, **book, "bud": dict(_load(db, "budgets", uid)), **json.loads(unseal(state, uid))}
 
 
 def write_company(db: sqlite3.Connection, uid: int, c: dict) -> None:
     """Saves a company after the C# service has checked the change. Old audit entries are never touched."""
-    db.execute("INSERT INTO companies VALUES (?,?,?,?) ON CONFLICT (user_id) DO UPDATE SET name = excluded.name, sample = excluded.sample, categories = excluded.categories", (uid, c["name"], c["demo"], json.dumps(c["cats"])))
-    for table in ("departments", "employees", "claims", "invoices"):
-        db.execute(f"DELETE FROM {table} WHERE user_id = ?", (uid,))
-    _insert(db, "departments", [(uid, k, i, v, c["other"].get(k, 0)) for i, (k, v) in enumerate(c["bud"].items())])
-    _insert(db, "employees", [(uid, e["id"], i, e["name"], e["role"], e["dept"]) for i, e in enumerate(c["emp"])])
-    _insert(db, "claims", [(uid, x["id"], i, x["who"], x["dept"], x["name"], x["gross"], x["vat"], x["date"], x["st"], x["cat"], x["pst"]) for i, x in enumerate(c["claims"])])
-    _insert(db, "invoices", [(uid, x["id"], i, x["to"], x["net"], x["vat"], x["due"], x["paid"], x["pst"]) for i, x in enumerate(c["inv"])])
+    data = seal(_pack({"name": c["name"], "cats": c["cats"]}), uid)
+    db.execute("INSERT INTO companies VALUES (?,?,?) ON CONFLICT (user_id) DO UPDATE SET sample = excluded.sample, data_enc = excluded.data_enc", (uid, bool(c.get("demo")), data))
+    _store(db, "departments", uid, ((k, [k, v, c["other"].get(k, 0)]) for k, v in c["bud"].items()))
+    for table, key in (("employees", "emp"), ("claims", "claims"), ("invoices", "inv")):
+        _store(db, table, uid, ((x["id"], x) for x in c[key]))
     have = db.execute("SELECT count(*) FROM audit_log WHERE user_id = ?", (uid,)).fetchone()[0]
-    for x in reversed(c["log"][: max(0, len(c["log"]) - have)]):
-        db.execute("INSERT INTO audit_log (user_id, who, what, at) VALUES (?,?,?,?)", (uid, x["who"], x["what"], x["at"]))
+    new = c["log"][: max(0, len(c["log"]) - have)]
+    db.executemany("INSERT INTO audit_log (user_id, data_enc) VALUES (?,?)", [(uid, seal(_pack(x), uid)) for x in reversed(new)])
 
 
 def read_company(db: sqlite3.Connection, uid: int) -> dict | None:
     c = db.execute("SELECT * FROM companies WHERE user_id = ?", (uid,)).fetchone()
     if c is None:
         return None
-    rows = lambda table, order="pos": db.execute(f"SELECT * FROM {table} WHERE user_id = ? ORDER BY {order}", (uid,)).fetchall()  # noqa: E731
-    departments = rows("departments")
+    departments = _load(db, "departments", uid)
+    log = [json.loads(unseal(r["data_enc"], uid)) for r in db.execute("SELECT data_enc FROM audit_log WHERE user_id = ? ORDER BY id DESC", (uid,))]
     return {
         "demo": bool(c["sample"]),
-        "name": c["name"],
-        "emp": [{"id": r["id"], "name": r["name"], "role": r["role"], "dept": r["department"]} for r in rows("employees")],
-        "claims": [{"id": r["id"], "who": r["employee"], "dept": r["department"], "name": r["name"], "gross": r["gross"], "vat": r["tax_rate"], "pst": r["pst_rate"], "date": r["date"], "st": r["status"], "cat": r["category"]} for r in rows("claims")],
-        "inv": [{"id": r["id"], "to": r["customer"], "net": r["net"], "vat": r["tax_rate"], "pst": r["pst_rate"], "due": r["due"], "paid": bool(r["paid"])} for r in rows("invoices")],
-        "bud": {r["name"]: r["budget"] for r in departments},
-        "other": {r["name"]: r["other_spend"] for r in departments},
-        "cats": json.loads(c["categories"]) or list(sample.CATEGORIES),
-        "log": [{"who": r["who"], "what": r["what"], "at": r["at"]} for r in rows("audit_log", "id DESC")],
+        **json.loads(unseal(c["data_enc"], uid)),
+        **{key: _load(db, table, uid) for table, key in (("employees", "emp"), ("claims", "claims"), ("invoices", "inv"))},
+        "bud": {k: limit for k, limit, _ in departments},
+        "other": {k: other for k, _, other in departments},
+        "log": log,
     }

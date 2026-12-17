@@ -108,6 +108,20 @@ export const Vault = (() => {
     async unpack(slot, password) {
       return JSON.parse(td.decode(await unlock(slot, password)));
     },
+    /* a key for the copy of a server book that stays on this device */
+    async newKey(password) {
+      const raw = rnd(32);
+      return { key: await dataKey(raw), slot: await lock(raw, password) };
+    },
+    async openKey(slot, password) {
+      try {
+        return await dataKey(await unlock(slot, password));
+      } catch {
+        return null;
+      }
+    },
+    sealWith: (k, data) => seal(k, te.encode(JSON.stringify(data))),
+    openWith: async (k, box) => JSON.parse(td.decode(await open(k, box))),
     account,
     totp,
     newSecret: () => b32(rnd(20)),

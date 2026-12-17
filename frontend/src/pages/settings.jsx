@@ -6,6 +6,7 @@ import { Btn, Card, Fold, Head, Inp, Lk, Options, Row, Seg, Sel, Switch, TaxFiel
 import { change as changeCompany, openCompany, report } from '../lib/company.js';
 import { B, LANGS, L, PROV, REG, S, cats, date, demo, iso, rateName, taxRates, today } from '../lib/core.js';
 import { lastBackup } from '../lib/backup.js';
+import { canInstall, install } from '../lib/install.js';
 import { readPhoto } from '../lib/receipt.js';
 import { api, back, leave, leaveDemo, refreshAccount, save, session } from '../lib/session.js';
 import { closeSheet, formData, go, openSheet, setUi, toast, ui } from '../lib/ui.js';
@@ -112,6 +113,12 @@ export const Settings = () => (
         onPick={theme => change({ theme })}
       />
     </Card>
+    {canInstall() && (
+      <Btn c="w" onClick={install}>
+        <Icon n="down" />
+        {L('Install the app')}
+      </Btn>
+    )}
     <div className="col tight">
       {S.ws === 'personal' ? (
         <Fold id="not" t={L('Notices and categories')}>
@@ -164,7 +171,7 @@ export const Settings = () => (
       <Fold id="data" t={L('Your data')}>
         <p className="mute" style={{ marginBottom: 18 }}>
           {online()
-            ? L('Your book is kept in the database of your DST Finance server. Names, notes and personal information are encrypted there.')
+            ? L('Your book is kept encrypted in the database of your DST Finance server. This device also keeps an encrypted copy, in case the server loses it.')
             : L('Your book is kept in this browser, on this device. Clearing browser data removes it.')}
         </p>
         {!demo && (

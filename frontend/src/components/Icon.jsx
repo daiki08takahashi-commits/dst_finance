@@ -43,6 +43,7 @@ const PATHS = {
   "Savings": <><path d="M5 21V4h13l-3 4.500L18 13H5"/></>,
   "Salary": <><path d="M12 4v14M6 12l6 6 6-6"/></>,
   "Debt": <><path d="M9 14l6-6M8 8h.1M15.900 14h.1"/><circle cx="12" cy="11" r="8.500"/></>,
+  "down": <><path d="M12 4v11M7 10.500l5 5 5-5M5 20h14"/></>,
   "Other": <><circle cx="12" cy="12" r="8.500"/><path d="M8 12h.1M12 12h.1M16 12h.1"/></>,
 };
 

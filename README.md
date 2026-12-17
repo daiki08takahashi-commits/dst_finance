@@ -89,9 +89,13 @@ After a change: write a summary, **Commit to main**, then **Push origin**. Rende
 
 Without `DST_API`, the Cloudflare site keeps each book in the visitor's own browser.
 
-On Render's free plan the app sleeps after 15 minutes and **forgets every account** when it does. To keep accounts, use a paid plan with a disk: `render.yaml` shows the lines to change.
+On Render's free plan the app sleeps after 15 minutes and **forgets every account** when it does. A device that was used before can bring its book back, but a new device cannot. For real use, take a paid plan with a disk: `render.yaml` shows the lines to change.
 
 `data/` holds your database and its keys. `.gitignore` keeps it off GitHub. Back it up somewhere private: without `dst_data_key.txt` the encrypted parts cannot be read again.
+
+## Install it like an app
+
+Chrome and Edge show an install icon in the address bar. On an iPhone, use Share > Add to Home Screen.
 
 ## Backups
 
@@ -101,7 +105,9 @@ On Render's free plan the app sleeps after 15 minutes and **forgets every accoun
 
 - Passwords and recovery codes are stored as Argon2 hashes.
 - The two-step code works with any authenticator app. A code can be used once.
-- Names, notes, receipts and personal information are encrypted in the database. Amounts, dates, categories and Business records are not.
+- Everything people write down is encrypted in the database: names, amounts, dates, categories, receipts and Business records. Settings, email addresses and login times are not.
+- A save writes only the records that changed.
+- Each device also keeps an encrypted copy of the book, which opens only with the login password. If the server loses the account, log in on that device and the app offers to bring the book back.
 - The app logs out after 15 minutes without use. Change this in Account.
 - Forgotten passwords need the recovery code. The app does not send email.
 
@@ -109,7 +115,7 @@ On Render's free plan the app sleeps after 15 minutes and **forgets every accoun
 
 - It is built to run on one computer. For the internet, use HTTPS and `DST_SECURE_COOKIE=1` (`render.yaml` sets this), and have the security checked. Anyone with the address can create an account.
 - "Viewing as" in Business shows what each role may do. Employees do not have their own logins yet.
-- The app is not connected to any bank. People write down their own entries.
+- This is a household account book, not a bank app. It is not connected to any bank, and people write down their own entries.
 
 ## Font
 

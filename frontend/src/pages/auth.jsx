@@ -1,10 +1,12 @@
 /* login, two-step code, recovery and account creation */
 import qrcode from 'qrcode-generator';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Title } from '../components/Title.jsx';
 import { Btn, Lk } from '../components/parts.jsx';
 import { useSlide } from '../components/motion.js';
-import { L, S } from '../lib/core.js';
+import { tidy } from '../lib/backup.js';
+import { Copy } from '../lib/copy.js';
+import { L, S, date, iso } from '../lib/core.js';
 import { back, enter, save, session, startDemo } from '../lib/session.js';
 import { Vault } from '../lib/vault.js';
 import { formData, setUi, ui } from '../lib/ui.js';
@@ -141,6 +143,38 @@ const open = auth => {
   setUi({ auth, msg: '', ...(typed !== undefined && { mail: typed }) });
 };
 
+/* the server lost the account, but this device has the book */
+const Gone = () => {
+  const [made, setMade] = useState(0);
+  useEffect(() => {
+    Copy.find(fresh.email, fresh.password).then(x => setMade(x?.made || 0));
+  }, []);
+  return (
+    <Form
+      t={L('Your book is safe')}
+      go={L('Bring my book back')}
+      onSend={async () => {
+        const { email, password } = fresh,
+          kept = await Copy.find(email, password),
+          r = await back.create(email, password);
+        if (r.error) return 'The password of this account was changed on another device. Use the new one.';
+        await back.restore(tidy(kept.book));
+        fresh = { email, code: r.code };
+        open('saved');
+      }}
+      after={<Lk onClick={() => open('login')}>{L('Back')}</Lk>}
+    >
+      <p>{L('The server no longer has this account, but this device kept an encrypted copy.')}</p>
+      {made > 0 && (
+        <p className="b">
+          {L('Newest change')}: {date(iso(new Date(made)))} {new Date(made).toTimeString().slice(0, 5)}
+        </p>
+      )}
+      <p className="note">{L('Two-step login has to be turned on again.')}</p>
+    </Form>
+  );
+};
+
 const PAGES = {
   login: () => (
     <>
@@ -152,6 +186,10 @@ const PAGES = {
           const r = await back.login(fresh.email, d.password);
           if (r === 'ok') return void (await enter());
           if (r === 'code') return void open('code');
+          if (r === 'gone') {
+            fresh.password = d.password;
+            return void open('gone');
+          }
           return { wait: WAIT, none: NONE }[r] || 'The email or password is not right.';
         }}
         after={
@@ -170,6 +208,7 @@ const PAGES = {
       </div>
     </>
   ),
+  gone: () => <Gone />,
   create: () => (
     <Form
       t={L('Create an account')}

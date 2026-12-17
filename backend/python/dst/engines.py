@@ -121,7 +121,7 @@ def run_recurring(recurring: list[dict], today: str) -> dict:
     """Which repeating bills and pay have arrived since the last visit."""
     if not recurring:
         return {"entries": [], "next": {}, "soon": []}
-    sent = json.dumps({"today": today, "recurring": [{k: r[k] for k in ("id", "freq", "next", "day", "every")} for r in recurring]})
+    sent = json.dumps({"today": today, "recurring": [{k: r.get(k) for k in ("id", "freq", "next", "day", "every")} for r in recurring]})
     done = subprocess.run([config.RUBY, str(config.BACKEND / "ruby" / "recurring.rb")], input=sent, capture_output=True, text=True, timeout=20, check=True)
     return json.loads(done.stdout)
 

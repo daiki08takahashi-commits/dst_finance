@@ -257,16 +257,78 @@ def test_restore_replaces_all_or_nothing(me, web):
     assert look()["personal"] == after["personal"] and look()["rev"] == after["rev"]
 
 
-def test_an_older_database_gets_the_new_columns(tmp_path, monkeypatch):
+OLD_SCHEMA = """
+CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE COLLATE NOCASE, password TEXT NOT NULL, recovery TEXT NOT NULL, totp_enc BLOB, totp_pending_enc BLOB, totp_used INTEGER NOT NULL DEFAULT 0, misses INTEGER NOT NULL DEFAULT 0, wait_until REAL NOT NULL DEFAULT 0, profile_enc BLOB, settings TEXT NOT NULL DEFAULT '{}', state_enc BLOB, rev INTEGER NOT NULL DEFAULT 0, created REAL NOT NULL);
+CREATE TABLE wallets (user_id INTEGER, id TEXT, pos INTEGER, name_enc BLOB, type TEXT, opening NUMERIC, due TEXT);
+CREATE TABLE recurring (user_id INTEGER, id TEXT, pos INTEGER, type TEXT, name_enc BLOB, amount NUMERIC, category TEXT, freq TEXT, next TEXT, day INTEGER, every INTEGER, wallet_id TEXT, payday INTEGER, subscription INTEGER, unused INTEGER);
+CREATE TABLE goals (user_id INTEGER, id TEXT, pos INTEGER, name_enc BLOB, target NUMERIC, opening NUMERIC, due TEXT);
+CREATE TABLE debts (user_id INTEGER, id TEXT, pos INTEGER, name_enc BLOB, kind TEXT, opening NUMERIC, rate NUMERIC, minimum NUMERIC, due TEXT);
+CREATE TABLE transactions (user_id INTEGER, id TEXT, date TEXT, time TEXT, type TEXT, amount NUMERIC, category TEXT, name_enc BLOB, note_enc BLOB, wallet_id TEXT, to_wallet_id TEXT, goal_id TEXT, debt_id TEXT, recurring_id TEXT, tax NUMERIC, items_enc BLOB, receipt_enc BLOB);
+CREATE TABLE budgets (user_id INTEGER, category TEXT, amount NUMERIC);
+CREATE TABLE companies (user_id INTEGER PRIMARY KEY, name TEXT, sample INTEGER);
+CREATE TABLE departments (user_id INTEGER, name TEXT, pos INTEGER, budget NUMERIC, other_spend NUMERIC);
+CREATE TABLE employees (user_id INTEGER, id TEXT, pos INTEGER, name TEXT, role TEXT, department TEXT);
+CREATE TABLE claims (user_id INTEGER, id TEXT, pos INTEGER, employee TEXT, department TEXT, name TEXT, gross NUMERIC, tax_rate NUMERIC, date TEXT, status TEXT, category TEXT);
+CREATE TABLE invoices (user_id INTEGER, id TEXT, pos INTEGER, customer TEXT, net NUMERIC, tax_rate NUMERIC, due TEXT, paid INTEGER);
+CREATE TABLE audit_log (id INTEGER PRIMARY KEY, user_id INTEGER, who TEXT, what TEXT, at TEXT);
+"""
+
+
+def test_a_database_from_the_first_version_is_moved_and_encrypted(tmp_path, monkeypatch):
     from dst import db
+    from dst.security import seal
 
     monkeypatch.setattr(config, "DATA", tmp_path)
+    monkeypatch.setattr("dst.security._aes", None)
     d = sqlite3.connect(tmp_path / "dst.sqlite3")
-    d.execute("CREATE TABLE companies (user_id INTEGER PRIMARY KEY, name TEXT NOT NULL, sample INTEGER NOT NULL)")
+    d.executescript(OLD_SCHEMA)
+    rest = json.dumps({"splits": [], "chat": [], "cats": ["Garden"], "plan": {"save": 5}, "st": {"money": True, "hide": False}})
+    d.execute("INSERT INTO users (id, email, password, recovery, state_enc, created) VALUES (1, 'a@b.ca', 'x', 'x', ?, 0)", (seal(rest, 1),))
+    d.execute("INSERT INTO wallets VALUES (1, 'main', 0, ?, 'Cash', 70.5, NULL)", (seal("Jar", 1),))
+    d.execute("INSERT INTO transactions (user_id, id, date, time, type, amount, category, name_enc, wallet_id) VALUES (1, 't', ?, '09:00', 'out', 1234.56, 'Groceries', ?, 'main')", (TODAY, seal("Bread", 1)))
+    d.execute("INSERT INTO budgets VALUES (1, 'Groceries', 300)")
+    d.execute("INSERT INTO companies VALUES (1, 'Zebra Ltd', 0)")
+    d.execute("INSERT INTO departments VALUES (1, 'Sales', 0, 500, 20)")
+    d.execute("INSERT INTO employees VALUES (1, 'e0', 0, 'Miko', 'Owner', 'Sales')")
+    d.execute("INSERT INTO invoices VALUES (1, 'INV-1001', 0, 'Walrus Inc', 100, 5, ?, 0)", (TODAY,))
+    d.execute("INSERT INTO audit_log VALUES (1, 1, 'Miko', 'Created invoice: INV-1001', ?)", (f"{TODAY} 10:00",))
     d.commit()
+    d.close()
     db.setup()
-    db.setup()
-    assert "categories" in [r[1] for r in d.execute("PRAGMA table_info(companies)")]
+    db.setup()  # a second start changes nothing
+    with db.connect() as d:
+        p, c = db.read_personal(d, 1), db.read_company(d, 1)
+    assert (p["acc"][0]["name"], p["tx"][0]["amt"], p["tx"][0]["name"], p["bud"], p["cats"]) == ("Jar", 1234.56, "Bread", {"Groceries": 300}, ["Garden"])
+    assert (c["name"], c["inv"][0]["to"], c["bud"], c["other"], c["log"][0]["who"]) == ("Zebra Ltd", "Walrus Inc", {"Sales": 500}, {"Sales": 20}, "Miko")
+    raw = b"".join(f.read_bytes() for f in tmp_path.glob("dst.sqlite3*"))
+    assert not [w for w in (b"Zebra", b"Walrus", b"Groceries", b"Sales", b"Miko") if w in raw], "nothing readable is left in the file"
+
+
+def test_only_changed_rows_are_written(me):
+    from dst import db
+
+    tx = [{"id": f"t{i}", "date": TODAY, "time": "09:00", "type": "out", "amt": i + 1, "cat": "Groceries", "name": f"Shop {i}", "note": "", "acc": "main"} for i in range(200)]
+    put(me, book(tx=tx))
+    with db.connect() as d:
+        uid = d.execute("SELECT id FROM users WHERE email = ?", (me.email,)).fetchone()[0]
+        p = db.read_personal(d, uid)
+        assert db.write_personal(d, uid, p) == 0
+        p["tx"][3]["amt"] = 99
+        del p["tx"][5]
+        assert db.write_personal(d, uid, p) == 1
+        assert len(db.read_personal(d, uid)["tx"]) == 199
+
+
+def test_the_household_book_works_when_the_other_parts_are_down(me, monkeypatch):
+    me.post("/api/business/start", json={"name": "x", "sample": True, "today": TODAY})
+    monkeypatch.setattr(config, "BUSINESS_URL", "http://127.0.0.1:9")
+    monkeypatch.setattr(config, "RUBY", "no-such-ruby")
+    monkeypatch.setattr("dst.engines._cpp", lambda: (_ for _ in ()).throw(RuntimeError("missing")))
+    r = put(me, book(rec=[payday(3)]))
+    assert r.status_code == 200 and r.json()["outlook"] is None
+    seen = me.get("/api/book", params={"today": TODAY}).json()
+    assert len(seen["personal"]["rec"]) == 1 and seen["business"]["tax"] is None and seen["business"]["company"]["name"]
+    assert change(me, "Owner", "claim.approve", id="c0").status_code == 503
 
 
 def test_java_reports(me):

@@ -71,7 +71,7 @@ def totp_step(secret: str, code: str, used: int = 0) -> int | None:
     return None
 
 
-# ---- encryption at rest for names, notes, personal details, receipts and secrets ----
+# ---- encryption at rest ----
 
 
 def _cipher() -> AESGCM:
@@ -90,3 +90,9 @@ def seal(value: str | None, owner: int) -> bytes | None:
 
 def unseal(blob: bytes | None, owner: int) -> str | None:
     return None if blob is None else _cipher().decrypt(blob[:12], blob[12:], str(owner).encode()).decode()
+
+
+def mark(value: str, owner: int) -> str:
+    """A fingerprint that only the holder of the key can make or compare."""
+    key = hashlib.sha256(b"dst fingerprint" + config.data_key()).digest()
+    return hmac.new(key, f"{owner}:{value}".encode(), hashlib.sha256).hexdigest()

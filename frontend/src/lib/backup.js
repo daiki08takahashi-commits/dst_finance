@@ -16,6 +16,14 @@ export async function saveBackup(password) {
   store.set('dst.backup', JSON.stringify(today()));
 }
 
+/* only settings this version knows; a restored book always opens at Home */
+export const tidy = data => ({
+  personal: data.personal,
+  profile: data.profile || {},
+  settings: { ...Object.fromEntries(Object.keys(DEF).map(k => [k, data.settings?.[k] ?? DEF[k]])), ws: 'personal', role: 'Owner' },
+  company: data.company || null
+});
+
 /* opens a file without changing anything. Answers with the book, or with the reason it cannot be read */
 export async function readBackup(file, password) {
   let box;
@@ -32,9 +40,7 @@ export async function readBackup(file, password) {
   const p = data.personal,
     lists = ['acc', 'tx', 'rec', 'goals', 'debts', 'splits', 'chat', 'cats'];
   if (!p?.acc?.length || lists.some(k => !Array.isArray(p[k]))) return { error: 'This file is not a DST Finance backup.' };
-  const known = Object.fromEntries(Object.keys(DEF).map(k => [k, data.settings?.[k] ?? DEF[k]]));
-  Object.assign(known, { ws: 'personal', role: 'Owner' }); // a restored book always opens at Home
-  return { made: box.made, book: { personal: p, profile: data.profile || {}, settings: known, company: data.company || null } };
+  return { made: box.made, book: tidy(data) };
 }
 export async function restoreBackup(book) {
   await flush(); // nothing half-saved may land on top of the restored book

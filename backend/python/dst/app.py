@@ -295,6 +295,15 @@ def delete_account(body: m.Check, response: Response, user: User):
 # ---- the book ----
 
 
+def attempt(work):
+    """The book must open and save even when the C++, Ruby or C# part is not there. The screens then do that sum themselves."""
+    try:
+        return work()
+    except (httpx.HTTPError, subprocess.SubprocessError, OSError, RuntimeError, ValueError) as e:
+        log.error("a part did not answer: %s", type(e).__name__)
+        return None
+
+
 def settle(d: sqlite3.Connection, uid: int, book: dict, today: str) -> bool:
     """Writes down repeating bills and pay that have arrived. The dates come from the Ruby code."""
     due = engines.run_recurring(book["rec"], today)
@@ -303,12 +312,12 @@ def settle(d: sqlite3.Connection, uid: int, book: dict, today: str) -> bool:
     by_id, wallets = {r["id"]: r for r in book["rec"]}, {w["id"] for w in book["acc"]}
     for x in due["entries"]:
         r = by_id[x["id"]]
-        wallet = r["acc"] if r["acc"] in wallets else book["acc"][0]["id"]
+        wallet = r["acc"] if r.get("acc") in wallets else book["acc"][0]["id"]
         book["tx"].append({"id": secrets.token_hex(5), "date": x["date"], "time": "06:00", "type": r["type"], "amt": r["amt"], "cat": r["cat"], "name": r["name"], "note": "", "acc": wallet, "rec": r["id"]})
     for r in book["rec"]:
         r["next"] = due["next"][r["id"]]
     book["tx"].sort(key=lambda t: (t["date"], t["time"]), reverse=True)
-    db.write_personal(d, uid, m.Personal.model_validate(book))
+    db.write_personal(d, uid, m.Personal.model_validate(book).model_dump(exclude_none=True))
     d.execute("UPDATE users SET rev = rev + 1 WHERE id = ?", (uid,))
     return True
 
@@ -319,7 +328,7 @@ def get_book(today: m.Day, user: User):
     with db.connect() as d:
         book = db.read_personal(d, uid)
         if book:
-            settle(d, uid, book, today)
+            attempt(lambda: settle(d, uid, book, today))
         rev = d.execute("SELECT rev FROM users WHERE id = ?", (uid,)).fetchone()["rev"]
         company = db.read_company(d, uid)
     profile = sec.unseal(user["profile_enc"], uid)
@@ -328,8 +337,8 @@ def get_book(today: m.Day, user: User):
         "personal": book,
         "profile": json.loads(profile) if profile else {},
         "settings": json.loads(user["settings"]),
-        "outlook": engines.outlook(book, today) if book else None,
-        "business": company and {"company": company, "tax": engines.company_tax(company)},
+        "outlook": attempt(lambda: engines.outlook(book, today)) if book else None,
+        "business": company and {"company": company, "tax": attempt(lambda: engines.company_tax(company))},
     }
 
 
@@ -341,12 +350,12 @@ def put_book(body: m.Book, user: User):
         if rev != body.rev:
             raise HTTPException(409, "changed")  # another device saved first
         try:
-            db.write_personal(d, uid, body.personal)
+            db.write_personal(d, uid, book)
         except sqlite3.IntegrityError:
             raise HTTPException(422, "invalid") from None
         profile = body.profile.model_dump_json(exclude_none=True)
         d.execute("UPDATE users SET rev = rev + 1, profile_enc = ?, settings = ? WHERE id = ?", (sec.seal(profile, uid), body.settings.model_dump_json(), uid))
-    return {"rev": rev + 1, "outlook": engines.outlook(book, body.today)}
+    return {"rev": rev + 1, "outlook": attempt(lambda: engines.outlook(book, body.today))}
 
 
 @app.post("/api/restore")
@@ -359,7 +368,7 @@ def restore(body: m.Restore, user: User):
         company["log"].insert(0, {"who": body.profile.first or "Owner", "what": "Restored from a backup", "at": body.now})
     with db.connect() as d:
         try:
-            db.write_personal(d, uid, body.personal)
+            db.write_personal(d, uid, body.personal.model_dump(exclude_none=True))
             d.execute("DELETE FROM companies WHERE user_id = ?", (uid,))
             if company:
                 db.write_company(d, uid, company)
