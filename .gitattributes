@@ -1,0 +1,4 @@
+# scripts must keep Linux line endings, or Render cannot run them
+* text=auto
+*.sh text eol=lf
+Dockerfile text eol=lf

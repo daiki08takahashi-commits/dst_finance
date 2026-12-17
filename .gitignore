@@ -1,0 +1,16 @@
+# made by the app on your computer; never upload data/, it holds your database and its keys
+data/
+.env
+
+# built files
+.venv/
+node_modules/
+dist/
+dist-single/
+build/
+bin/
+obj/
+__pycache__/
+.pytest_cache/
+.DS_Store
+.wrangler/

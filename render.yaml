@@ -1,0 +1,17 @@
+# Render reads this file: New > Blueprint > choose this repository.
+services:
+  - type: web
+    name: dst-finance
+    runtime: docker
+    region: ohio
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: DST_SECURE_COOKIE
+        value: "1"
+    # The free plan forgets every account when it restarts or sleeps.
+    # To keep them, change the plan to 0.5c-512mb (paid) and remove the # from the next four lines.
+    # disk:
+    #   name: dst-data
+    #   mountPath: /var/data
+    #   sizeGB: 1

@@ -43,7 +43,7 @@ python3 start.py
 
 It tells you if something is missing, builds every part and starts the app. Open http://127.0.0.1:8000. Press Ctrl+C to stop.
 
-With Docker instead, see the first lines of `docker-compose.yml`. You then need no languages installed.
+With Docker Desktop instead, run `docker compose up --build`. You then need no languages installed.
 
 ### Only the screens
 
@@ -65,18 +65,31 @@ python3 start.py --test
 
 This runs the tests of all the languages. GitHub runs the same command on every push.
 
-## Put it on GitHub
+## Put it on GitHub, with GitHub Desktop
 
-1. On github.com, create a new empty repository called `dst-finance`. Choose **Private** (see Font).
-2. In a terminal, inside this folder:
+1. **File > Add Local Repository**, and choose this `dst-finance` folder.
+2. Click **create a repository**. Leave the README box empty and set Git ignore to **None**. Click **Create Repository**.
+3. Click **Publish repository**. Keep **Keep this code private** ticked (see Font).
 
-```
-git init -b main
-git add .
-git commit -m "DST Finance"
-git remote add origin https://github.com/YOUR-NAME/dst-finance.git
-git push -u origin main
-```
+After a change: write a summary, **Commit to main**, then **Push origin**. Render and Cloudflare update by themselves.
+
+## Put it online
+
+**Render** runs every language, and the whole app works at its address.
+
+1. At https://dashboard.render.com, choose **New > Blueprint**, connect this repository, then **Deploy Blueprint**. It reads `render.yaml`.
+2. Copy the address, for example `https://dst-finance.onrender.com`.
+
+**Cloudflare Pages** shows the screens and passes logins and saving on to Render.
+
+1. **Workers & Pages > Create application > Pages > Import an existing Git repository**, and choose this repository.
+2. Framework preset **React (Vite)**, build command `npm run build`, output `dist`, root directory `frontend`.
+3. Environment variable `DST_API` = your Render address.
+4. **Save and Deploy**.
+
+Without `DST_API`, the Cloudflare site keeps each book in the visitor's own browser.
+
+On Render's free plan the app sleeps after 15 minutes and **forgets every account** when it does. To keep accounts, use a paid plan with a disk: `render.yaml` shows the lines to change.
 
 `data/` holds your database and its keys. `.gitignore` keeps it off GitHub. Back it up somewhere private: without `dst_data_key.txt` the encrypted parts cannot be read again.
 
@@ -90,7 +103,7 @@ git push -u origin main
 
 ## Before you open it to other people
 
-- It is built to run on one computer. For the internet, put it behind HTTPS, set `DST_SECURE_COOKIE=1`, and have the security checked.
+- It is built to run on one computer. For the internet, use HTTPS and `DST_SECURE_COOKIE=1` (`render.yaml` sets this), and have the security checked. Anyone with the address can create an account.
 - "Viewing as" in Business shows what each role may do. Employees do not have their own logins yet.
 - The app is not connected to any bank. People write down their own entries.
 

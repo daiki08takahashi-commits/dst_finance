@@ -960,4 +960,5 @@ export const DICT = {
   "A paid invoice cannot be changed.": ["Une facture payée ne peut pas être modifiée.", "Een betaalde factuur kan niet worden gewijzigd.", "Makstud arvet ei saa muuta."],
   "An owner cannot be removed.": ["Un propriétaire ne peut pas être retiré.", "Een eigenaar kan niet worden verwijderd.", "Omanikku ei saa eemaldada."],
   "Yes": ["Oui", "Ja", "Jah"],
+  "Waking up the server. This can take a minute.": ["Le serveur se réveille. Cela peut prendre une minute.","De server wordt wakker. Dit kan een minuut duren.","Server ärkab. See võib võtta minuti."]
 };

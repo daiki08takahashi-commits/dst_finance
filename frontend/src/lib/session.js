@@ -253,16 +253,26 @@ export const touch = force => {
     seen = last;
   }
 };
-export async function start() {
-  loadLook();
-  if (!self.claude) {
+/* Is there a backend at this address? One that is still waking up is waited for:
+   opening the browser-only book by mistake would look as if the account were gone. */
+async function findServer() {
+  for (;;) {
     try {
       const r = await fetch('/api/health');
-      if (r.ok && (await r.json()).app === 'dst-finance') {
-        back = server;
-        session.mode = 'server';
-      }
-    } catch {}
+      if (r.ok) return (await r.json()).app === 'dst-finance';
+      if (r.status < 500) return false;
+    } catch {
+      return false;
+    }
+    document.getElementById('root').innerHTML = `<main class="auth"><p class="c" role="status">${L('Waking up the server. This can take a minute.')}</p></main>`;
+    await new Promise(r => setTimeout(r, 3000));
+  }
+}
+export async function start() {
+  loadLook();
+  if (!self.claude && (await findServer())) {
+    back = server;
+    session.mode = 'server';
   }
   for (const x of ['pointerdown', 'keydown']) addEventListener(x, () => touch(), true);
   setInterval(() => {
