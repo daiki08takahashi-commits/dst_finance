@@ -1,0 +1,21 @@
+# First make a file called .env with one line:  DST_INTERNAL_TOKEN=any-long-random-text
+# Then:  docker compose up --build   and open http://127.0.0.1:8000
+services:
+  app:
+    build: { context: ., dockerfile: docker/app.Dockerfile }
+    ports: ["127.0.0.1:8000:8000"]
+    environment:
+      DST_INTERNAL_TOKEN: ${DST_INTERNAL_TOKEN:?put DST_INTERNAL_TOKEN in .env}
+      DST_REPORTS_URL: http://reports:8082
+      DST_BUSINESS_URL: http://business:8083
+      DST_DATA: /app/data
+    volumes: ["book:/app/data"]
+    depends_on: [reports, business]
+  reports:
+    build: { context: ., dockerfile: docker/java.Dockerfile }
+    environment: { DST_HOST: 0.0.0.0, DST_INTERNAL_TOKEN: "${DST_INTERNAL_TOKEN}" }
+  business:
+    build: { context: ., dockerfile: docker/csharp.Dockerfile }
+    environment: { DST_HOST: 0.0.0.0, DST_INTERNAL_TOKEN: "${DST_INTERNAL_TOKEN}" }
+volumes:
+  book:
